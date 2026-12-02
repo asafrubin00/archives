@@ -1,6 +1,6 @@
 # Book app: product spec and build plan
 
-App name: **Archives** (repo `asafrubin00/archives`). Logo: an ancient scroll, realistic but clean (`public/mark.svg`, `public/icon.svg`).
+App name: **Archives** (repo `asafrubin00/archives`). Logo: an ancient leather-bound book with a brass keyhole medallion, realistic but clean (`public/mark.svg`, `public/icon.svg`).
 
 This file is the source of truth for the whole app. Each stage gets its own spec file (`01-…`, `02-…`), written once the stage before it is verified. Build only what the current stage spec asks for.
 
