@@ -70,12 +70,6 @@
     <path d="M374 434 h-34 l34 -34 z"/>
   </g>
   <g stroke="#2A1A08" stroke-opacity=".5" stroke-width="1.5" fill="none"><path d="M340 70 l34 34M340 434 l34 -34"/></g>
-  <!-- medallion with keyhole -->
-  <circle cx="258" cy="246" r="46" fill="#1A0E06" opacity=".55"/>
-  <circle cx="258" cy="244" r="42" fill="url(#brass)"/>
-  <circle cx="258" cy="244" r="33" fill="none" stroke="#5E4016" stroke-width="2.5"/>
-  <circle cx="258" cy="244" r="42" fill="none" stroke="#FBE6B0" stroke-opacity=".5" stroke-width="1.5"/>
-  <path d="M258 222 a11 11 0 0 1 6 20.2 l5 20.8 h-22 l5 -20.8 a11 11 0 0 1 6 -20.2 z" fill="#20130A"/>
   <!-- spine with raised bands -->
   <g filter="url(#rough)">
   <rect x="104" y="66" width="44" height="372" rx="14" fill="url(#spine)"/>
