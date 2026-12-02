@@ -7,6 +7,7 @@ import { editText, parseEdit } from '../lib/editValue';
 import { useOps } from '../lib/ops';
 import { useStore } from '../lib/store';
 import { STATUS_LABEL, type Book, type Status } from '../lib/types';
+import { CoverPicker, LookupModal } from './Lookup';
 import { Cover, Icon, Stars } from './ui';
 
 const colOf = (key: string) => BUILTIN.find((c) => c.key === key)!;
@@ -113,6 +114,8 @@ function ListsField({ b }: { b: Book }) {
 export function DetailsBody({ b }: { b: Book }) {
   const { data } = useStore();
   const ops = useOps();
+  const [lookup, setLookup] = useState(false);
+  const [coverPick, setCoverPick] = useState(false);
   const fields = customCols(data.bk_fields);
   const statusEdited = isEdited(b, 'status', b.status);
   return (
@@ -120,7 +123,8 @@ export function DetailsBody({ b }: { b: Book }) {
       <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
         <Cover book={b} w={74} h={111} fontSize={11} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <button type="button" className="btn" disabled title="Coming in Stage 2">Change cover</button>
+          <button type="button" className="btn" onClick={() => setLookup(true)}>Look up online</button>
+          <button type="button" className="btn" onClick={() => setCoverPick(true)}>Change cover</button>
           <button type="button" className="btn" disabled title="Coming in Stage 4">Attach EPUB</button>
         </div>
       </div>
@@ -167,6 +171,8 @@ export function DetailsBody({ b }: { b: Book }) {
       <span className="faint" style={{ fontSize: 11 }}>
         Added {dateLabel(b.created_at.slice(0, 10))}{b.source === 'sheet' ? ' · imported from your spreadsheet' : ''}
       </span>
+      {lookup && <LookupModal book={b} onClose={() => setLookup(false)} />}
+      {coverPick && <CoverPicker book={b} onClose={() => setCoverPick(false)} />}
       <button type="button" className="btn danger ghost" style={{ alignSelf: 'flex-start' }} onClick={() => { if (confirm(`Delete “${b.title}” from your library?`)) void ops.deleteBooks([b.id]); }}><Icon name="trash" size={13} />Delete book</button>
     </>
   );

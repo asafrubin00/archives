@@ -1,0 +1,194 @@
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { applyBookPatch } from './books';
+import { fillPatch, judge, rankCandidates, yearNeedsReview, type Candidate } from './match';
+import { authorPhotoUrl, getAuthor, getWork, searchByAuthor, searchWorks, textOf, wikidataBirthplace } from './openlibrary';
+import { useStore, type Change } from './store';
+import type { Author, Book, CacheRow } from './types';
+import { nameKey, now } from './util';
+
+export interface ReviewItem {
+  bookId: string;
+  kind: 'match' | 'year';
+  cand: Candidate | null;
+  others: Candidate[];
+  titleFix?: string;
+  authorFix?: { from: string; to: string };
+  heldYear?: number;
+}
+
+interface RunState { running: boolean; phase: 'books' | 'authors' | 'idle'; done: number; total: number; applied: number; review: number; none: number; error: string | null; current: string }
+interface Enricher {
+  state: RunState;
+  start(): void;
+  pause(): void;
+  /** Search results for one book, best first. */
+  candidatesFor(b: Book): Promise<Candidate[]>;
+  /** Fill a book in from a chosen result; optionally take the suggested title / author spelling too. */
+  applyCandidate(b: Book, c: Candidate, opts?: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null }): Promise<void>;
+  dismissReview(bookId: string): Promise<void>;
+}
+
+const Ctx = createContext<Enricher | null>(null);
+export const useEnricher = () => {
+  const e = useContext(Ctx);
+  if (!e) throw new Error('useEnricher outside EnrichProvider');
+  return e;
+};
+
+const idle: RunState = { running: false, phase: 'idle', done: 0, total: 0, applied: 0, review: 0, none: 0, error: null, current: '' };
+const cacheRow = (id: string, source: string, payload: unknown): CacheRow => ({ id, source, query: id, payload, fetched_at: now() });
+
+export function EnrichProvider({ children }: { children: ReactNode }) {
+  const st = useStore();
+  const ref = useRef(st);
+  ref.current = st;
+  const [state, setState] = useState<RunState>(idle);
+  const stop = useRef(false);
+
+  const authorsOf = (bookId: string) => (ref.current.ix.authorsByBook.get(bookId) ?? []);
+
+  const candidatesFor = useCallback(async (b: Book): Promise<Candidate[]> => {
+    const names = authorsOf(b.id).map((a) => a.name);
+    const ours = { title: b.title, authors: names };
+    let docs = await searchWorks(b.title, names[0]);
+    let cands = rankCandidates(docs, ours);
+    if (!cands.length || cands[0].score < 0.85) {
+      docs = docs.concat(await searchWorks(b.title));
+      if (names[0]) docs = docs.concat(await searchByAuthor(names[0])); // catches misspelt titles
+      const seen = new Set<string>();
+      cands = rankCandidates(docs.filter((d) => !seen.has(d.key) && seen.add(d.key)), ours);
+    }
+    return cands;
+  }, []);
+
+  /** Changes that link our authors to Open Library's, and fix an author's spelling if asked. */
+  const authorChanges = (b: Book, c: Candidate, fixAuthor?: { from: string; to: string }): Change[] => {
+    const out: Change[] = [];
+    for (const a of authorsOf(b.id)) {
+      let next: Author = a;
+      if (fixAuthor && nameKey(a.name) === nameKey(fixAuthor.from)) {
+        const parts = fixAuthor.to.trim().split(/\s+/);
+        next = { ...next, name: fixAuthor.to.trim(), sort_name: parts.length > 1 ? `${parts[parts.length - 1]}, ${parts.slice(0, -1).join(' ')}` : fixAuthor.to.trim() };
+      }
+      if (!next.ol_author_id) {
+        const i = c.authors.findIndex((n) => nameKey(n) === nameKey(next.name) || n.split(' ').pop()?.toLowerCase() === next.name.split(' ').pop()?.toLowerCase());
+        if (i >= 0 && c.authorKeys[i]) next = { ...next, ol_author_id: c.authorKeys[i] };
+      }
+      if (next !== a) out.push({ table: 'bk_authors', before: a, after: { ...next, updated_at: now() } });
+    }
+    return out;
+  };
+
+  const bookChange = (b: Book, patch: Partial<Book>): Change => {
+    const imported = { ...b.imported };
+    for (const [k, v] of Object.entries(patch)) if (k !== 'imported') imported[k] = v;
+    return { table: 'bk_books', before: b, after: { ...applyBookPatch(b, patch), imported, status: b.status, status_locked: b.status_locked, updated_at: now() } };
+  };
+
+  const removeRow = (id: string): Change[] => {
+    const r = ref.current.data.bk_cache.find((x) => x.id === id);
+    return r ? [{ table: 'bk_cache', before: r, after: null }] : [];
+  };
+  const putRow = (row: CacheRow): Change => ({ table: 'bk_cache', before: ref.current.data.bk_cache.find((x) => x.id === row.id) ?? null, after: row });
+
+  const applyCandidate = useCallback(async (b0: Book, c: Candidate, opts: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null } = {}) => {
+    const b = ref.current.ix.books.get(b0.id) ?? b0;
+    const work = await getWork(c.key).catch(() => null);
+    const { patch } = fillPatch(b, c, { description: textOf(work?.description) });
+    if (opts.fixTitle) patch.title = opts.fixTitle;
+    if (opts.year !== undefined && b.pub_year === null) patch.pub_year = opts.year;
+    // Picking a result by hand replaces the cover even if there was one (unless you set your own)
+    if (c.cover && !b.cover_custom_key) patch.cover_url = c.cover;
+    await ref.current.commit(`Filled in “${patch.title ?? b.title}”`, [
+      bookChange(b, patch), ...authorChanges(b, c, opts.fixAuthor),
+      ...removeRow(`review:${b.id}`), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: c.key })),
+    ]);
+  }, []);
+
+  const dismissReview = useCallback(async (bookId: string) => {
+    await ref.current.commit('Skipped', [...removeRow(`review:${bookId}`), putRow(cacheRow(`match:${bookId}`, 'match', { status: 'skipped' }))], { quiet: true });
+  }, []);
+
+  /** Looks up one book and files the result: filled in, waiting for review, or not found. */
+  const processBook = async (b: Book): Promise<'applied' | 'review' | 'none'> => {
+    const names = authorsOf(b.id).map((a) => a.name);
+    const cands = await candidatesFor(b);
+    const v = judge({ title: b.title, authors: names }, cands);
+    if (v.kind === 'none') {
+      await ref.current.commit('Looked up', [putRow(cacheRow(`match:${b.id}`, 'match', { status: 'none' }))], { quiet: true, noUndo: true });
+      return 'none';
+    }
+    if (v.kind === 'review') {
+      const item: ReviewItem = { bookId: b.id, kind: 'match', cand: v.cand, others: v.others, titleFix: v.titleFix, authorFix: v.authorFix };
+      await ref.current.commit('Looked up', [putRow(cacheRow(`review:${b.id}`, 'review', item)), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'review' }))], { quiet: true, noUndo: true });
+      return 'review';
+    }
+    const work = await getWork(v.cand.key).catch(() => null);
+    const held = yearNeedsReview(b);
+    const fresh = ref.current.ix.books.get(b.id) ?? b;
+    const { patch, heldYear } = fillPatch(fresh, v.cand, { description: textOf(work?.description) }, { yearNeedsReview: held });
+    const changes: Change[] = [bookChange(fresh, patch), ...authorChanges(fresh, v.cand), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: v.cand.key }))];
+    if (held) changes.push(putRow(cacheRow(`review:${b.id}`, 'review', { bookId: b.id, kind: 'year', cand: v.cand, others: [], heldYear: heldYear ?? undefined } satisfies ReviewItem)));
+    await ref.current.commit('Filled in details', changes, { quiet: true, noUndo: true });
+    return held ? 'review' : 'applied';
+  };
+
+  const processAuthor = async (a: Author) => {
+    const d = await getAuthor(a.ol_author_id!);
+    const qid = d?.remote_ids?.wikidata;
+    const birthplace = qid && !a.birthplace ? await wikidataBirthplace(qid).catch(() => null) : null;
+    const fresh = ref.current.ix.authors.get(a.id) ?? a;
+    const patch: Partial<Author> = {};
+    if (!fresh.born && d?.birth_date) patch.born = d.birth_date;
+    if (!fresh.died && d?.death_date) patch.died = d.death_date;
+    if (!fresh.bio && textOf(d?.bio)) patch.bio = textOf(d?.bio);
+    if (!fresh.photo_url && d?.photos?.find((p) => p > 0)) patch.photo_url = authorPhotoUrl(d.photos.find((p) => p > 0)!);
+    if (!fresh.wikidata_id && qid) patch.wikidata_id = qid;
+    if (!fresh.birthplace && birthplace) patch.birthplace = birthplace;
+    const imported = { ...fresh.imported, ...patch };
+    await ref.current.commit('Author details', [
+      ...(Object.keys(patch).length ? [{ table: 'bk_authors' as const, before: fresh, after: { ...fresh, ...patch, imported, updated_at: now() } }] : []),
+      putRow(cacheRow(`author:${a.id}`, 'author', { status: d ? 'done' : 'none' })),
+    ], { quiet: true, noUndo: true });
+  };
+
+  const start = useCallback(() => {
+    if (state.running) return;
+    stop.current = false;
+    void (async () => {
+      const looked = () => new Set(ref.current.data.bk_cache.filter((r) => r.source === 'match').map((r) => r.id.slice(6)));
+      const todo = ref.current.data.bk_books.filter((b) => !looked().has(b.id) && !b.ol_work_id);
+      setState({ ...idle, running: true, phase: 'books', total: todo.length });
+      let applied = 0, review = 0, none = 0;
+      try {
+        for (let i = 0; i < todo.length; i++) {
+          if (stop.current) break;
+          const b = ref.current.ix.books.get(todo[i].id);
+          if (!b) continue;
+          setState((s) => ({ ...s, current: b.title }));
+          const r = await processBook(b);
+          if (r === 'applied') applied++; else if (r === 'review') review++; else none++;
+          setState((s) => ({ ...s, done: i + 1, applied, review, none }));
+        }
+        if (!stop.current) {
+          const doneAuthors = new Set(ref.current.data.bk_cache.filter((r) => r.source === 'author').map((r) => r.id.slice(7)));
+          const authors = ref.current.data.bk_authors.filter((a) => a.ol_author_id && !doneAuthors.has(a.id));
+          setState((s) => ({ ...s, phase: 'authors', done: 0, total: authors.length }));
+          for (let i = 0; i < authors.length; i++) {
+            if (stop.current) break;
+            setState((s) => ({ ...s, current: authors[i].name }));
+            await processAuthor(authors[i]);
+            setState((s) => ({ ...s, done: i + 1 }));
+          }
+        }
+        setState((s) => ({ ...s, running: false, phase: stop.current ? s.phase : 'idle', current: '' }));
+      } catch (e) {
+        setState((s) => ({ ...s, running: false, error: (e as Error).message, current: '' }));
+      }
+    })();
+  }, [state.running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pause = useCallback(() => { stop.current = true; }, []);
+
+  return <Ctx.Provider value={{ state, start, pause, candidatesFor, applyCandidate, dismissReview }}>{children}</Ctx.Provider>;
+}

@@ -199,3 +199,26 @@ select.input { padding-right: 4px; }
   .toolbar .hide-phone, .toolbar > .num { display: none; }
 }
 .gcard { content-visibility: auto; contain-intrinsic-size: 104px 200px; }
+
+/* Lookup results and review */
+.cand-list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; }
+.cand { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 8px; border: 1px solid transparent; cursor: default; min-width: 0; }
+.cand[role='button'] { cursor: pointer; }
+.cand[role='button']:hover { background: var(--chip); }
+.cand[data-picked] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cand-cover { width: 26px; height: 39px; flex: none; border-radius: 2px 3px 3px 2px; background: var(--chip); overflow: hidden; }
+.cand-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cand .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; }
+.cover-opt { padding: 0; border: 2px solid transparent; border-radius: 4px; background: var(--chip); aspect-ratio: 2 / 3; overflow: hidden; cursor: pointer; }
+.cover-opt:hover { border-color: var(--accent); }
+.cover-opt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.review-list { display: flex; flex-direction: column; gap: 6px; }
+.review-item { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.review-item.year { align-items: center; }
+.review-ours { display: flex; gap: 8px; min-width: 0; }
+.review-ours .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.fix { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; }
+.fix input, .cand-list input { accent-color: var(--accent); }
+@media (max-width: 800px) { .review-item { grid-template-columns: minmax(0, 1fr); } .review-actions { justify-content: flex-start; } }

@@ -56,7 +56,7 @@ export function Cover({ book, w, h, fontSize }: { book: Pick<Book, 'id' | 'title
   return (
     <span className="cover" style={{ width: w, height: h, background: bg, color: fg, padding: small ? 0 : undefined }} aria-hidden="true">
       {book.cover_url && !failed
-        ? <img src={book.cover_url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+        ? <img src={small ? book.cover_url.replace('-M.jpg', '-S.jpg') : book.cover_url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
         : !small && <span className="ct" style={{ '--fs': `${fs}px`, '--lw': lw } as React.CSSProperties}>{book.title}</span>}
     </span>
   );

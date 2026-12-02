@@ -70,6 +70,8 @@ export interface ListItem { id: string; list_id: string; book_id: string; positi
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiselect' | 'boolean' | 'url';
 export interface Field { id: string; name: string; type: FieldType; options: string[]; position: number; created_at: string; updated_at: string }
 export interface Setting { id: string; value: unknown; updated_at: string }
+/** Lookup bookkeeping: `match:<bookId>` (already looked up), `review:<bookId>` (waiting for you), `author:<authorId>` (author looked up). */
+export interface CacheRow { id: string; source: string; query: string; payload: unknown; fetched_at: string }
 
 export interface Tables {
   bk_books: Book;
@@ -82,8 +84,9 @@ export interface Tables {
   bk_list_items: ListItem;
   bk_fields: Field;
   bk_settings: Setting;
+  bk_cache: CacheRow;
 }
 export type TableName = keyof Tables;
-export const TABLES: TableName[] = ['bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items', 'bk_fields', 'bk_settings'];
+export const TABLES: TableName[] = ['bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items', 'bk_fields', 'bk_settings', 'bk_cache'];
 export type DataSet = { [K in TableName]: Tables[K][] };
 export type Row = Tables[TableName];

@@ -82,6 +82,7 @@ export function Sidebar() {
     return c;
   }, [data.bk_books]);
   const lists = [...data.bk_lists].sort((a, b) => a.position - b.position);
+  const toCheck = data.bk_cache.filter((r) => r.source === 'review').length;
   const tags = [...data.bk_tags].sort((a, b) => a.name.localeCompare(b.name));
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -101,6 +102,11 @@ export function Sidebar() {
             <NavLink key={s} to={`/library/status/${s}`} className={item}><span className="dot" style={{ background: STATUS_COLOR[s] }} />{STATUS_LABEL[s]}<span className="count">{(counts[s] ?? 0).toLocaleString('en-GB')}</span></NavLink>
           ))}
         </div>
+        {toCheck > 0 && (
+          <div className="side-group">
+            <NavLink to="/review" className={item}><span className="dot" style={{ background: 'var(--accent)' }} />To check<span className="count">{toCheck}</span></NavLink>
+          </div>
+        )}
         {views.length > 0 && (
           <div className="side-group">
             <div className="section-label">Saved views</div>

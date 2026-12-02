@@ -57,7 +57,7 @@ export function useOps() {
       changes.push({ table: 'bk_book_authors', before: null, after: { id: uid(), book_id: b.id, author_id: aid, role: 'author', position: i } });
     });
     await commit(`Added “${b.title}”`, changes);
-    return b.id;
+    return b;
   }, [ix, commit]);
 
   const deleteBooks = useCallback(async (ids: string[]) => {

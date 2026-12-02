@@ -185,7 +185,7 @@ describe('sorting and filtering', () => {
 describe('undo', () => {
   it('applying before-states restores exactly, including deletes and creates', () => {
     const a = newBook({ title: 'A' }), b = newBook({ title: 'B' });
-    const base = { bk_books: [a, b], bk_authors: [], bk_book_authors: [], bk_series: [], bk_tags: [], bk_book_tags: [], bk_lists: [], bk_list_items: [], bk_fields: [], bk_settings: [] } as DataSet;
+    const base = { bk_books: [a, b], bk_authors: [], bk_book_authors: [], bk_series: [], bk_tags: [], bk_book_tags: [], bk_lists: [], bk_list_items: [], bk_fields: [], bk_settings: [], bk_cache: [] } as DataSet;
     const c = newBook({ title: 'C' });
     const changes = [
       { table: 'bk_books' as const, id: a.id, before: a, after: { ...a, rating: 4 } },

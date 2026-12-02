@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../components/ui';
+import { useEnricher } from '../lib/enrich';
 import { mode } from '../lib/db';
 import { planImport, readSheet, type ImportPlan } from '../lib/importSheet';
 import { useOps } from '../lib/ops';
@@ -70,6 +72,7 @@ export function Settings() {
         )}
         {done && <div className="row"><span>{done}</span><button type="button" className="btn" onClick={() => { undo(); setDone(null); }}><Icon name="undo" size={13} />Undo import</button></div>}
       </section>
+      <FillIn />
       <section className="panel">
         <b>Your library</b>
         <div className="stats" style={{ marginTop: 10 }}>
@@ -80,5 +83,48 @@ export function Settings() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Settings → Fill in details: looks every book up on Open Library, in the background. */
+function FillIn() {
+  const { data } = useStore();
+  const en = useEnricher();
+  const s = en.state;
+  const looked = new Set(data.bk_cache.filter((r) => r.source === 'match').map((r) => r.id.slice(6)));
+  const remaining = data.bk_books.filter((b) => !looked.has(b.id) && !b.ol_work_id).length;
+  const toCheck = data.bk_cache.filter((r) => r.source === 'review').length;
+  const covers = data.bk_books.filter((b) => b.cover_url).length;
+  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+  const mins = Math.max(1, Math.round((remaining * 2.4) / 60));
+  return (
+    <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row"><b>Fill in details from Open Library</b><span className="spacer" />{toCheck > 0 && <Link to="/review" className="btn">To check <b>{toCheck}</b></Link>}</div>
+      <p className="muted" style={{ margin: 0 }}>Covers, years, page counts, descriptions and author details. Fills empty fields only; anything you've typed stays. Anything it isn't sure about waits in “To check”.</p>
+      <div className="stats">
+        <div className="stat"><b className="num">{remaining}</b><span>still to look up</span></div>
+        <div className="stat"><b className="num">{covers}</b><span>books with covers</span></div>
+        <div className="stat"><b className="num">{toCheck}</b><span>to check</span></div>
+        <div className="stat"><b className="num">{data.bk_authors.filter((a) => a.born || a.photo_url).length}</b><span>authors with details</span></div>
+      </div>
+      {s.running && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="row" style={{ fontSize: 12 }}><span className="muted">{s.phase === 'authors' ? 'Authors' : 'Books'} {s.done} of {s.total}</span><span className="faint clip" style={{ flex: 1 }}>{s.current}</span><span className="num">{pct}%</span></div>
+          <div className="bar"><span style={{ width: `${pct}%`, transition: 'width .4s' }} /></div>
+          {s.phase === 'books' && <span className="faint" style={{ fontSize: 12 }}>Filled in {s.applied} · to check {s.review} · not found {s.none}. Keep this tab open; you can use the rest of the app meanwhile.</span>}
+        </div>
+      )}
+      {s.error && <p style={{ color: 'var(--danger)', margin: 0 }}>{s.error}. Press Start to carry on where it stopped.</p>}
+      <div className="row">
+        {s.running
+          ? <button type="button" className="btn" onClick={en.pause}>Pause</button>
+          : (() => {
+            const authorsLeft = data.bk_authors.some((a) => a.ol_author_id && !data.bk_cache.some((r) => r.id === `author:${a.id}`));
+            if (remaining === 0 && !authorsLeft) return <span className="muted">Everything’s been looked up. New books get looked up when you press Start again.</span>;
+            return <button type="button" className="btn primary" onClick={en.start}>{remaining < data.bk_books.length ? 'Carry on' : 'Start'}</button>;
+          })()}
+        {!s.running && remaining > 0 && <span className="faint" style={{ fontSize: 12 }}>About {mins} min for {remaining} books (Open Library allows about one request a second).</span>}
+      </div>
+    </section>
   );
 }

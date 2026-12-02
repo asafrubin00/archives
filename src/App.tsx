@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { supabase } from './lib/db';
+import { EnrichProvider } from './lib/enrich';
 import { useOps } from './lib/ops';
 import { StoreProvider, useStore } from './lib/store';
 import { LibraryPage } from './pages/LibraryPage';
 import { AuthorStub, BookPage, Placeholder, ReadingNow } from './pages/Pages';
+import { Review } from './pages/Review';
 import { Settings } from './pages/Settings';
 
 /** First run: makes the default "Reading List". */
@@ -47,6 +49,7 @@ function Routed() {
         <Route path="/author/:id" element={<AuthorStub />} />
         <Route path="/notes" element={<Placeholder title="Notes" stage={5} />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/review" element={<Review />} />
         <Route path="*" element={<div className="empty">That page doesn’t exist. <Link to="/" className="alink">Go home</Link></div>} />
       </Routes>
     </>
@@ -98,5 +101,5 @@ export default function App() {
   }, []);
   if (session === 'unknown') return null;
   if (session === 'out') return <SignIn />;
-  return <BrowserRouter><StoreProvider><Shell><Routed /></Shell></StoreProvider></BrowserRouter>;
+  return <BrowserRouter><StoreProvider><EnrichProvider><Shell><Routed /></Shell></EnrichProvider></StoreProvider></BrowserRouter>;
 }

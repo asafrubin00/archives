@@ -27,7 +27,8 @@ interface Store {
   ix: Indexes;
   loading: boolean;
   error: string | null;
-  commit(label: string, changes: Change[], opts?: { quiet?: boolean }): Promise<void>;
+  /** quiet: no message; noUndo: background bookkeeping that shouldn't sit on the undo stack. */
+  commit(label: string, changes: Change[], opts?: { quiet?: boolean; noUndo?: boolean }): Promise<void>;
   undo(): void;
   redo(): void;
   canUndo: boolean;
@@ -126,7 +127,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         else dels.set(s.table, [...(dels.get(s.table) ?? []), s.id]);
       }
       // Parents before children on create; children before parents on delete
-      const order: TableName[] = ['bk_authors', 'bk_series', 'bk_tags', 'bk_lists', 'bk_fields', 'bk_books', 'bk_book_authors', 'bk_book_tags', 'bk_list_items', 'bk_settings'];
+      const order: TableName[] = ['bk_authors', 'bk_series', 'bk_tags', 'bk_lists', 'bk_fields', 'bk_books', 'bk_book_authors', 'bk_book_tags', 'bk_list_items', 'bk_settings', 'bk_cache'];
       for (const t of order) if (ups.has(t)) await adapter.upsert(t, ups.get(t)! as never[]);
       for (const t of [...order].reverse()) if (dels.has(t)) await adapter.remove(t, dels.get(t)!);
       return true;
@@ -137,11 +138,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [say]);
 
-  const commit = useCallback(async (label: string, changes: Change[], opts: { quiet?: boolean } = {}) => {
+  const commit = useCallback(async (label: string, changes: Change[], opts: { quiet?: boolean; noUndo?: boolean } = {}) => {
     const real = changes.filter((c) => JSON.stringify(c.before) !== JSON.stringify(c.after));
     if (!real.length) return;
     const ok = await persist(real, true);
-    if (!ok) return;
+    if (!ok || opts.noUndo) return;
     undoStack.current = [...undoStack.current.slice(-99), { label, changes: real }];
     redoStack.current = [];
     bump((n) => n + 1);

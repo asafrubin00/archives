@@ -8,6 +8,7 @@ import { useStore } from '../lib/store';
 import { STATUS_LABEL, type FieldType, type Status } from '../lib/types';
 import { uid } from '../lib/util';
 import type { ViewConfig } from '../lib/views';
+import { SearchAdd } from './Lookup';
 import { Icon, Modal, Popover, Stars } from './ui';
 
 function ColRow({ col, on, toggle }: { col: Col; on: boolean; toggle(): void }) {
@@ -186,15 +187,20 @@ export function AddBook({ onDone }: { onDone(id: string | null): void }) {
   const [authors, setAuthors] = useState('');
   const [year, setYear] = useState('');
   const [status, setStatus] = useState<Status>('unread');
+  const [online, setOnline] = useState(true);
   const save = async () => {
     if (!title.trim()) return;
     const y = year.trim() ? (/bc/i.test(year) ? -parseInt(year, 10) : parseInt(year, 10)) : null;
-    const id = await ops.addBook({ title, authors: authors.split(','), year: Number.isFinite(y) ? y : null, status });
-    onDone(id);
+    const b = await ops.addBook({ title, authors: authors.split(','), year: Number.isFinite(y) ? y : null, status });
+    onDone(b.id);
   };
   return (
     <Modal title="Add a book" onClose={() => onDone(null)}>
-      <div className="seg" style={{ alignSelf: 'flex-start' }}><button type="button" className="btn on">By hand</button><button type="button" className="btn" disabled title="Coming in Stage 2">Search online</button></div>
+      <div className="seg" style={{ alignSelf: 'flex-start' }}>
+        <button type="button" className={`btn${online ? ' on' : ''}`} onClick={() => setOnline(true)}>Search online</button>
+        <button type="button" className={`btn${online ? '' : ' on'}`} onClick={() => setOnline(false)}>By hand</button>
+      </div>
+      {online ? <SearchAdd onDone={onDone} /> : <>
       <label className="field"><span className="label">Title</span><input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} /></label>
       <label className="field"><span className="label">Author(s), comma-separated</span><input className="input" value={authors} onChange={(e) => setAuthors(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} /></label>
       <div className="field-row">
@@ -202,6 +208,7 @@ export function AddBook({ onDone }: { onDone(id: string | null): void }) {
         <label className="field"><span className="label">Status</span><select className="input" value={status} onChange={(e) => setStatus(e.target.value as Status)}>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       </div>
       <div className="row"><span className="spacer" /><button type="button" className="btn ghost" onClick={() => onDone(null)}>Cancel</button><button type="button" className="btn primary" disabled={!title.trim()} onClick={() => void save()}>Add book</button></div>
+      </>}
     </Modal>
   );
 }

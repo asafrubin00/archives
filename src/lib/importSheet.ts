@@ -236,8 +236,10 @@ export function planImport(sheetBooks: SheetBook[], ex: Existing): ImportPlan {
     for (const [k, v] of Object.entries(fields) as [keyof Book, unknown][]) {
       const cur = existing[k];
       const untouched = k in existing.imported ? JSON.stringify(existing.imported[k] ?? null) === JSON.stringify(cur ?? null) : (cur === null || cur === undefined || cur === '' || (k === 'status' && cur === 'unread') || (k === 'progress' && cur === 0));
-      if (untouched && JSON.stringify(cur ?? null) !== JSON.stringify(v ?? null)) { (after as unknown as Record<string, unknown>)[k] = v; changed = true; }
-      if (untouched && JSON.stringify(after.imported[k] ?? null) !== JSON.stringify(v ?? null)) { after.imported[k] = v; changed = true; }
+      // A blank in the sheet never wipes a value that's there (e.g. a year filled in from Open Library)
+      const blank = v === null || v === undefined || v === '';
+      if (untouched && !blank && JSON.stringify(cur ?? null) !== JSON.stringify(v ?? null)) { (after as unknown as Record<string, unknown>)[k] = v; changed = true; }
+      if (untouched && !blank && JSON.stringify(after.imported[k] ?? null) !== JSON.stringify(v ?? null)) { after.imported[k] = v; changed = true; }
     }
     if (!firstAuthorOf.has(existing.id) && b.authors.length) linkAuthors(existing.id, b.authors);
     if (b.tag) linkTag(existing.id, b.tag);
