@@ -4,7 +4,7 @@ import { now, sortTitle, today, uid } from './util';
 export function newBook(p: Partial<Book> & { title: string }): Book {
   const t = now();
   return {
-    id: uid(), subtitle: null, sort_title: sortTitle(p.title), pub_date: null, pub_year: null, pub_year_approx: false,
+    id: uid(), subtitle: null, sort_title: sortTitle(p.title), pub_date: null, pub_year: null, pub_year_approx: false, pub_year_source: null, wikidata_id: null,
     status: 'unread', status_locked: false, rating: null, progress: 0, date_started: null, date_completed: null, last_opened_at: null,
     series_id: null, series_index: null, recommended_by: null, genre: null, form: null, description: null, pages: null, language: null,
     isbn13: null, ol_work_id: null, google_id: null, cover_url: null, cover_custom_key: null, epub_key: null, epub_size: null, epub_sha256: null,

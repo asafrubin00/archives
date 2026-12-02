@@ -82,7 +82,7 @@ export function Sidebar() {
     return c;
   }, [data.bk_books]);
   const lists = [...data.bk_lists].sort((a, b) => a.position - b.position);
-  const toCheck = data.bk_cache.filter((r) => r.source === 'review').length;
+  const toCheck = data.bk_cache.filter((r) => r.source === 'review' || r.source === 'wdlog').length;
   const tags = [...data.bk_tags].sort((a, b) => a.name.localeCompare(b.name));
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;

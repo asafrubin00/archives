@@ -84,3 +84,18 @@ describe('re-import after filling in', () => {
     expect(after.pub_year).toBe(2015);
   });
 });
+
+describe('duplicate works', () => {
+  it('folds Open Library duplicates of the same work into one', () => {
+    const ours = { title: 'At The Mountains of Madness', authors: ['H.P. Lovecraft'] };
+    const c = rankCandidates([
+      doc({ key: '/works/A', title: 'At the Mountains of Madness', author_name: ['H.P. Lovecraft'], first_publish_year: 2018, edition_count: 33 }),
+      doc({ key: '/works/B', title: 'At the Mountains of Madness', author_name: ['H.P. Lovecraft'], first_publish_year: 2018, edition_count: 26 }),
+      doc({ key: '/works/C', title: 'At the mountains of madness', author_name: ['H.P. Lovecraft'], first_publish_year: 1971, edition_count: 2, cover_i: 9 }),
+      doc({ key: '/works/D', title: 'At the Mountains of Madness, and Other Novels', author_name: ['H.P. Lovecraft'], first_publish_year: 1964, edition_count: 3 }),
+    ], ours);
+    expect(c).toHaveLength(2);
+    expect(c[0]).toMatchObject({ key: '/works/A', editions: 61, year: 1971 });
+    expect(c[0].cover).toContain('/b/id/9-M.jpg');
+  });
+});

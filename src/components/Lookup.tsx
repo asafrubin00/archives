@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { yearLabel } from '../lib/dates';
 import { useEnricher } from '../lib/enrich';
-import { toCandidate, type Candidate } from '../lib/match';
+import { toCandidate, type Candidate, type FirstAppeared } from '../lib/match';
 import { coverUrl, getWork, searchAny, type OLDoc } from '../lib/openlibrary';
 import { useOps } from '../lib/ops';
 import { useStore } from '../lib/store';
@@ -19,7 +19,7 @@ export function CandidateRow({ c, picked, onPick, right }: { c: Candidate; picke
       <span className="cand-cover">{c.cover ? <img src={c.cover.replace('-M.jpg', '-S.jpg')} alt="" loading="lazy" /> : null}</span>
       <span style={{ minWidth: 0, flex: 1 }}>
         <b className="clip" style={{ display: 'block' }}>{c.title}{c.subtitle ? <span className="muted" style={{ fontWeight: 400 }}>: {c.subtitle}</span> : null}</b>
-        <span className="muted clip" style={{ display: 'block', fontSize: 12 }}>{c.authors.slice(0, 3).join(', ') || '—'} · {c.year ? yearLabel(c.year) : 'no year'} · {c.editions} edition{c.editions === 1 ? '' : 's'}</span>
+        <span className="muted clip" style={{ display: 'block', fontSize: 12 }}>{c.authors.slice(0, 3).join(', ') || '—'} · {c.editions} edition{c.editions === 1 ? '' : 's'}{c.year ? ` on file since ${yearLabel(c.year)}` : ''}</span>
       </span>
       {right}
     </div>
@@ -36,13 +36,22 @@ export function LookupModal({ book, onClose }: { book: Book; onClose(): void }) 
   const [busy, setBusy] = useState(false);
   const [fixTitle, setFixTitle] = useState(true);
   const [fixAuthor, setFixAuthor] = useState(true);
-  useEffect(() => { en.candidatesFor(book).then((c) => setCands(c.slice(0, 8))).catch((e: Error) => setErr(e.message)); }, [book.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [fa, setFa] = useState<FirstAppeared | null | undefined>(undefined);
+  useEffect(() => {
+    en.candidatesFor(book).then((c) => setCands(c.slice(0, 8))).catch((e: Error) => setErr(e.message));
+    en.firstAppearedFor(book).then(setFa).catch(() => setFa(null));
+  }, [book.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const c = cands?.[pick];
   const ours = ix.authorsByBook.get(book.id)?.[0]?.name;
   const titleDiff = c && c.title.split(':')[0].trim().toLowerCase() !== book.title.split(':')[0].trim().toLowerCase();
   const authorDiff = c && ours && c.authors[0] && c.authors[0].toLowerCase() !== ours.toLowerCase();
   return (
     <Modal title={`Look up “${book.title}”`} onClose={onClose}>
+      <div className="faint" style={{ fontSize: 12 }}>
+        {fa === undefined && 'Checking Wikidata for when it first appeared…'}
+        {fa && <>First {fa.basis === 'written' ? 'written' : 'published'} <b style={{ color: 'var(--text)' }}>{yearLabel(fa.year, fa.approx)}</b> (<a className="alink" href={`https://www.wikidata.org/wiki/${fa.qid}`} target="_blank" rel="noreferrer">Wikidata</a>). That's the year the book gets, whichever result you pick{book.pub_year_source === 'you' ? ', unless you set the year yourself' : ''}.</>}
+        {fa === null && 'Wikidata doesn’t know this one, so the year comes from the earliest edition Open Library has.'}
+      </div>
       {!cands && !err && <p className="muted">Searching Open Library…</p>}
       {err && <p style={{ color: 'var(--danger)' }}>{err}</p>}
       {cands && !cands.length && <p className="muted">Nothing found. Try fixing the title or author first.</p>}

@@ -18,6 +18,8 @@ export interface Col {
   options?: string[];
 }
 
+export const YEAR_SOURCE: Record<string, string> = { wikidata: 'Wikidata', openlibrary: 'Open Library', sheet: 'Your sheet', you: 'You' };
+
 const authorsOf = (b: Book, ix: Indexes) => (ix.authorsByBook.get(b.id) ?? []).map((a) => a.name);
 
 export const BUILTIN: Col[] = [
@@ -26,6 +28,7 @@ export const BUILTIN: Col[] = [
   { key: 'author', label: 'Author', kind: 'text', width: 150, get: (b, ix) => (ix.authorsByBook.get(b.id)?.[0]?.sort_name ?? '').toLowerCase() || null, text: (b, ix) => authorsOf(b, ix).join(', ') },
   { key: 'pub_date', label: 'Published', kind: 'date', width: 112, get: (b) => b.pub_date, text: (b) => dateLabel(b.pub_date), edit: 'pub_date' },
   { key: 'pub_year', label: 'Year', kind: 'year', width: 76, get: (b) => b.pub_year, text: (b) => yearLabel(b.pub_year, b.pub_year_approx), edit: 'pub_year' },
+  { key: 'pub_year_source', label: 'Year source', kind: 'text', width: 104, get: (b) => b.pub_year_source, text: (b) => YEAR_SOURCE[b.pub_year_source ?? ''] ?? '' },
   { key: 'rating', label: 'Rating', kind: 'rating', width: 84, get: (b) => b.rating, edit: 'rating' },
   { key: 'progress', label: '% Complete', kind: 'progress', width: 92, get: (b) => b.progress || null, edit: 'progress' },
   { key: 'status', label: 'Status', kind: 'status', width: 104, get: (b) => b.status, text: (b) => STATUS_LABEL[b.status], edit: 'status', options: Object.keys(STATUS_LABEL) },

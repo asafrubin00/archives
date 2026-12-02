@@ -137,6 +137,10 @@ Every table has `owner uuid not null default auth.uid()`, `id text not null`, `c
 **`bk_books`**
 - `title text not null`, `subtitle text`, `sort_title text`
 - `pub_date text`: ISO `YYYY-MM-DD`, or partial `YYYY-MM` when only month and year are known.
+- **The year rule (applies everywhere):** one book = one WORK, never an edition. `pub_year` is when the text was FIRST AVAILABLE TO THE PUBLIC TO READ: a magazine serial counts (At the Mountains of Madness → 1936), the original language counts (Crime and Punishment → 1866), plays count from first printing (Hamlet → 1602 per Wikidata). Works never published in that sense (ancient texts) use when they were written, marked approximate (Iliad → c. 800 BC).
+  - Source order: Wikidata (earliest P577 publication date, else P571 inception) → Open Library's earliest edition only when Wikidata has nothing → never an edition year.
+  - `pub_year_source` records where it came from (`wikidata | openlibrary | sheet | you`). A year Asaf types is `you` and is never changed by a lookup. `wikidata_id` links the work.
+  - Open Library duplicates of the same work (same title + first author) are merged into one result.
 - `pub_year int`: NEGATIVE for BC (the Iliad is −750). `pub_year_approx boolean` displays as "c. 750 BC".
 - `status text`, one of `unread | reading | on_hold | finished | dnf`
   - It sets itself from progress: more than 0% means reading, and 100% means finished, which also fills `date_completed` with today if it's empty.

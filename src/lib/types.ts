@@ -13,6 +13,9 @@ export interface Book {
   pub_date: string | null;
   pub_year: number | null;
   pub_year_approx: boolean;
+  /** Where the year came from: 'wikidata' | 'openlibrary' | 'sheet' | 'you'. */
+  pub_year_source: string | null;
+  wikidata_id: string | null;
   status: Status;
   status_locked: boolean;
   rating: number | null;

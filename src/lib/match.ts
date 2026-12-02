@@ -1,4 +1,4 @@
-import type { OLDoc } from './openlibrary';
+import type { OLDoc, WDWork } from './openlibrary';
 import { coverUrl } from './openlibrary';
 import type { Book } from './types';
 import { nameKey, norm, sortTitle } from './util';
@@ -72,10 +72,30 @@ export function toCandidate(d: OLDoc, ours: { title: string; authors: string[] }
   };
 }
 
+/**
+ * Open Library often holds the same work several times over (reprint publishers create duplicates). Results with the
+ * same title and first author are one work: their editions are added up, the earliest year and first cover kept.
+ */
+export function mergeDuplicates(cands: Candidate[]): Candidate[] {
+  const out: Candidate[] = [];
+  const byKey = new Map<string, Candidate>();
+  for (const c of cands) {
+    const k = `${norm(sortTitle(c.title))}|${c.authors[0] ? nameKey(c.authors[0]) : ''}`;
+    const have = byKey.get(k);
+    if (!have) { const copy = { ...c }; byKey.set(k, copy); out.push(copy); continue; }
+    have.editions += c.editions;
+    if (c.year !== null && (have.year === null || c.year < have.year)) have.year = c.year;
+    have.cover = have.cover ?? c.cover;
+    have.pages = have.pages ?? c.pages;
+    have.score = Math.max(have.score, c.score);
+  }
+  return out;
+}
+
 /** Best candidates first: by match score, then by how many editions (the real work beats a one-off reprint record). */
 export function rankCandidates(docs: OLDoc[], ours: { title: string; authors: string[] }): Candidate[] {
-  return docs.map((d) => toCandidate(d, ours))
-    .sort((a, b) => b.score - a.score || b.editions - a.editions);
+  const sorted = docs.map((d) => toCandidate(d, ours)).sort((a, b) => b.score - a.score || b.editions - a.editions);
+  return mergeDuplicates(sorted);
 }
 
 export type Verdict =
@@ -110,7 +130,7 @@ export function fillPatch(b: Book, c: Candidate, extra: { description?: string |
   let heldYear: number | null = null;
   if (!b.ol_work_id) p.ol_work_id = c.key;
   if (b.pub_year === null && c.year !== null) {
-    if (opts.yearNeedsReview) heldYear = c.year; else p.pub_year = c.year;
+    if (opts.yearNeedsReview) heldYear = c.year; else { p.pub_year = c.year; p.pub_year_source = 'openlibrary'; }
   }
   if (!b.subtitle && c.subtitle && norm(c.subtitle) !== norm(b.title)) p.subtitle = c.subtitle;
   if (!b.cover_url && c.cover) p.cover_url = c.cover;
@@ -126,4 +146,50 @@ export function fillPatch(b: Book, c: Candidate, extra: { description?: string |
  */
 export function yearNeedsReview(b: Book): boolean {
   return b.source === 'sheet' && b.pub_year === null && !b.recommended_by;
+}
+
+// ——— When a work first appeared (Wikidata) ———
+
+
+export interface FirstAppeared { qid: string; label: string; year: number; date: string | null; approx: boolean; basis: 'published' | 'written'; links: number; strong: boolean }
+
+/** "+1936-02-01T00:00:00Z" → year 1936, date by precision (11 = day, 10 = month, 9 = year, 8 = decade, 7 = century). "-0800-…" → 800 BC. */
+export function parseWDTime(time: string, prec: number): { year: number; date: string | null; approx: boolean } | null {
+  const m = /^([+-])(\d+)-(\d{2})-(\d{2})/.exec(time);
+  if (!m) return null;
+  const year = (m[1] === '-' ? -1 : 1) * Number(m[2]);
+  if (!year) return null;
+  const date = year > 0 && prec >= 11 ? `${String(year).padStart(4, '0')}-${m[3]}-${m[4]}` : year > 0 && prec === 10 ? `${String(year).padStart(4, '0')}-${m[3]}` : null;
+  return { year, date, approx: prec <= 8 };
+}
+
+const earliest = (xs: { time: string; prec: number }[]) => xs
+  .map((x) => parseWDTime(x.time, x.prec)).filter((x): x is NonNullable<typeof x> => !!x)
+  .sort((a, b) => a.year - b.year || (a.date ?? '').localeCompare(b.date ?? ''))[0] ?? null;
+
+/**
+ * The rule for every book: the year is when the text was FIRST AVAILABLE TO THE PUBLIC TO READ — the earliest
+ * publication date Wikidata lists (a magazine serial counts, the original language counts). Works never "published"
+ * in that sense (ancient texts) fall back to when they were written, marked "c.".
+ * Needs the same title (subtitle and "The" aside) and, when we know the author, the same author.
+ */
+export function pickFirstAppeared(ours: { title: string; authors: string[] }, items: WDWork[]): FirstAppeared | null {
+  let best: { w: WDWork; as: number } | null = null;
+  for (const w of items) {
+    if (/^Q\d+$/.test(w.label)) continue; // no English name: not something to trust
+    if (titleScore(ours.title, w.label) < 1) continue;
+    const as = ours.authors.length ? authorScore(ours.authors, w.authors) : 0.6;
+    if (ours.authors.length && as < 0.8) continue;
+    if (!w.pubs.length && !w.incs.length) continue;
+    if (!best || as > best.as || (as === best.as && w.links > best.w.links)) best = { w, as };
+  }
+  if (!best) return null;
+  const pub = earliest(best.w.pubs);
+  const inc = earliest(best.w.incs);
+  const use = pub ?? inc!;
+  const basis = pub ? 'published' : 'written';
+  return {
+    qid: best.w.qid, label: best.w.label, year: use.year, date: use.date, approx: use.approx || basis === 'written', basis, links: best.w.links,
+    strong: best.as >= 0.9 || (!ours.authors.length && best.w.links >= 10),
+  };
 }

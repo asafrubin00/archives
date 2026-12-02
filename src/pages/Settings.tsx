@@ -93,23 +93,27 @@ function FillIn() {
   const s = en.state;
   const looked = new Set(data.bk_cache.filter((r) => r.source === 'match').map((r) => r.id.slice(6)));
   const remaining = data.bk_books.filter((b) => !looked.has(b.id) && !b.ol_work_id).length;
-  const toCheck = data.bk_cache.filter((r) => r.source === 'review').length;
+  const toCheck = data.bk_cache.filter((r) => r.source === 'review' || r.source === 'wdlog').length;
+  const yearChecked = new Set(data.bk_cache.filter((r) => r.source === 'wd').map((r) => r.id.slice(3)));
+  const yearsLeft = data.bk_books.filter((b) => !yearChecked.has(b.id)).length;
+  const fromWikidata = data.bk_books.filter((b) => b.pub_year_source === 'wikidata').length;
   const covers = data.bk_books.filter((b) => b.cover_url).length;
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  const mins = Math.max(1, Math.round((remaining * 2.4) / 60));
+  const mins = Math.max(1, Math.round((remaining * 2.4 + yearsLeft * 1.3) / 60));
   return (
     <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="row"><b>Fill in details from Open Library</b><span className="spacer" />{toCheck > 0 && <Link to="/review" className="btn">To check <b>{toCheck}</b></Link>}</div>
-      <p className="muted" style={{ margin: 0 }}>Covers, years, page counts, descriptions and author details. Fills empty fields only; anything you've typed stays. Anything it isn't sure about waits in “To check”.</p>
+      <p className="muted" style={{ margin: 0 }}>Covers, page counts, descriptions and author details from Open Library; then every year is checked against Wikidata. Fills empty fields only, and never touches a year you've typed. Anything it isn't sure about waits in “To check”.</p>
+      <p className="faint" style={{ margin: 0, fontSize: 12 }}><b>The year rule:</b> one book = one work, not an edition. Its year is when the text was first available to the public to read — a magazine serial counts, the original language counts (Crime and Punishment → 1866). Works never published in that sense, like the Iliad, use when they were written, marked “c.”.</p>
       <div className="stats">
         <div className="stat"><b className="num">{remaining}</b><span>still to look up</span></div>
         <div className="stat"><b className="num">{covers}</b><span>books with covers</span></div>
         <div className="stat"><b className="num">{toCheck}</b><span>to check</span></div>
-        <div className="stat"><b className="num">{data.bk_authors.filter((a) => a.born || a.photo_url).length}</b><span>authors with details</span></div>
+        <div className="stat"><b className="num">{fromWikidata}</b><span>years from Wikidata</span></div>
       </div>
       {s.running && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div className="row" style={{ fontSize: 12 }}><span className="muted">{s.phase === 'authors' ? 'Authors' : 'Books'} {s.done} of {s.total}</span><span className="faint clip" style={{ flex: 1 }}>{s.current}</span><span className="num">{pct}%</span></div>
+          <div className="row" style={{ fontSize: 12 }}><span className="muted">{s.phase === 'authors' ? 'Authors' : s.phase === 'years' ? 'Years (Wikidata)' : 'Books'} {s.done} of {s.total}</span><span className="faint clip" style={{ flex: 1 }}>{s.current}</span><span className="num">{pct}%</span></div>
           <div className="bar"><span style={{ width: `${pct}%`, transition: 'width .4s' }} /></div>
           {s.phase === 'books' && <span className="faint" style={{ fontSize: 12 }}>Filled in {s.applied} · to check {s.review} · not found {s.none}. Keep this tab open; you can use the rest of the app meanwhile.</span>}
         </div>
@@ -120,10 +124,10 @@ function FillIn() {
           ? <button type="button" className="btn" onClick={en.pause}>Pause</button>
           : (() => {
             const authorsLeft = data.bk_authors.some((a) => a.ol_author_id && !data.bk_cache.some((r) => r.id === `author:${a.id}`));
-            if (remaining === 0 && !authorsLeft) return <span className="muted">Everything’s been looked up. New books get looked up when you press Start again.</span>;
+            if (remaining === 0 && yearsLeft === 0 && !authorsLeft) return <span className="muted">Everything’s been looked up. New books get looked up when you press Start again.</span>;
             return <button type="button" className="btn primary" onClick={en.start}>{remaining < data.bk_books.length ? 'Carry on' : 'Start'}</button>;
           })()}
-        {!s.running && remaining > 0 && <span className="faint" style={{ fontSize: 12 }}>About {mins} min for {remaining} books (Open Library allows about one request a second).</span>}
+        {!s.running && (remaining > 0 || yearsLeft > 0) && <span className="faint" style={{ fontSize: 12 }}>About {mins} min: {remaining} books to look up, {yearsLeft} years to check (about one request a second).</span>}
       </div>
     </section>
   );

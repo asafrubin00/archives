@@ -15,7 +15,9 @@ export function useOps() {
     for (const id of ids) {
       const b = ix.books.get(id);
       if (!b) continue;
-      const p = typeof patch === 'function' ? patch(b) : patch;
+      const p = { ...(typeof patch === 'function' ? patch(b) : patch) };
+      // A year you type (or set from a review) is yours: the lookups never change it again
+      if (('pub_year' in p || 'pub_date' in p) && !('pub_year_source' in p)) p.pub_year_source = 'you';
       changes.push({ table: 'bk_books', before: b, after: { ...applyBookPatch(b, p), updated_at: now() } });
     }
     await commit(label, changes);
@@ -27,7 +29,9 @@ export function useOps() {
   /** Puts a field back to the value it was imported with. */
   const revertField = useCallback((b: Book, field: string) => {
     const v = b.imported[field];
-    return editBooks([b.id], field === 'status' ? { status: v as Status, status_locked: false } : { [field]: v } as Partial<Book>, `Reverted ${field.replace(/_/g, ' ')}`);
+    const patch: Partial<Book> = field === 'status' ? { status: v as Status, status_locked: false } : { [field]: v } as Partial<Book>;
+    if (field === 'pub_year' || field === 'pub_date') patch.pub_year_source = (b.imported.pub_year_source as string | undefined) ?? null;
+    return editBooks([b.id], patch, `Reverted ${field.replace(/_/g, ' ')}`);
   }, [editBooks]);
 
   /** New author list for a book ("A, B"): reuses authors with the same name, creates the rest, drops orphaned ones. */

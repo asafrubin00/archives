@@ -166,6 +166,7 @@ export function newAuthor(name: string): Author {
 /** The fields a spreadsheet can set, as they'd be written onto a book. */
 function sheetFields(b: SheetBook): Partial<Book> {
   const f: Partial<Book> = { title: b.title, pub_year: b.year, status: b.status, progress: b.status === 'finished' ? 100 : 0 };
+  if (b.year !== null) f.pub_year_source = 'sheet';
   if (b.form !== undefined) f.form = b.form;
   if (b.genre !== undefined) f.genre = b.genre;
   if (b.recommended_by !== undefined) f.recommended_by = b.recommended_by;

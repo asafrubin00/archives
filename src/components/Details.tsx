@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { isEdited } from '../lib/books';
-import { BUILTIN, customCols, type Col } from '../lib/columns';
+import { BUILTIN, YEAR_SOURCE, customCols, type Col } from '../lib/columns';
 import { dateLabel } from '../lib/dates';
 import { editText, parseEdit } from '../lib/editValue';
 import { useOps } from '../lib/ops';
@@ -135,6 +135,12 @@ export function DetailsBody({ b }: { b: Book }) {
         <TextField b={b} col={colOf('pub_date')} label="Date of publication" placeholder="16 May 1989" />
         <TextField b={b} col={colOf('pub_year')} label="Year" placeholder="1989 or 750 BC" />
       </div>
+      {b.pub_year !== null && (
+        <span className="faint" style={{ fontSize: 11, marginTop: -6 }}>
+          Year from {YEAR_SOURCE[b.pub_year_source ?? ''] ?? 'unknown source'}{b.pub_year_source === 'you' ? ' (the lookups won’t change it)' : ''}
+          {b.wikidata_id && <> · <a className="alink" href={`https://www.wikidata.org/wiki/${b.wikidata_id}`} target="_blank" rel="noreferrer">Wikidata</a></>}
+        </span>
+      )}
       <label className="row" style={{ gap: 6, fontSize: 12 }}>
         <input type="checkbox" checked={b.pub_year_approx} style={{ accentColor: 'var(--accent)' }} onChange={(e) => void ops.editBooks([b.id], { pub_year_approx: e.target.checked }, 'Approximate year changed')} />
         Approximate year (shows as “c.”)

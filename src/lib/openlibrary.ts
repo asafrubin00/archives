@@ -92,3 +92,35 @@ export async function wikidataBirthplace(qid: string): Promise<string | null> {
 export const coverUrl = (id: number, size: 'S' | 'M' | 'L' = 'M') => `https://covers.openlibrary.org/b/id/${id}-${size}.jpg?default=false`;
 export const authorPhotoUrl = (id: number) => `https://covers.openlibrary.org/a/id/${id}-M.jpg?default=false`;
 export const textOf = (v: string | { value: string } | undefined) => (typeof v === 'string' ? v : v?.value ?? '').replace(/\r\n/g, '\n').replace(/\(\[source\].*?\)|\[source\]\[\d+\]|-{3,}[\s\S]*$/g, '').trim() || null;
+
+/** One Wikidata item for a written work (editions and translations are left out), with every publication and "written" date it lists. */
+export interface WDWork { qid: string; label: string; authors: string[]; links: number; pubs: { time: string; prec: number }[]; incs: { time: string; prec: number }[] }
+
+/**
+ * Searches Wikidata for works with this title. With requireAuthor, only items that list an author (P50) — that
+ * keeps out films, albums and places with the same name.
+ */
+export async function wikidataWorks(title: string, requireAuthor: boolean): Promise<WDWork[]> {
+  const safe = title.replace(/["\\]/g, ' ').trim();
+  if (!safe) return [];
+  const query = `SELECT ?item ?itemLabel ?authorLabel ?links ?pub ?pubPrec ?inc ?incPrec WHERE {
+  SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "EntitySearch"; mwapi:search "${safe}"; mwapi:language "en"; mwapi:limit "25". ?item wikibase:apiOutputItem mwapi:item. }
+  FILTER NOT EXISTS { ?item wdt:P629 ?editionOf }
+  ${requireAuthor ? '?item wdt:P50 ?author .' : 'OPTIONAL { ?item wdt:P50 ?author }'}
+  OPTIONAL { ?item p:P577/psv:P577 [ wikibase:timeValue ?pub; wikibase:timePrecision ?pubPrec ] }
+  OPTIONAL { ?item p:P571/psv:P571 [ wikibase:timeValue ?inc; wikibase:timePrecision ?incPrec ] }
+  ?item wikibase:sitelinks ?links .
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+} LIMIT 120`;
+  const r = await getJSON<{ results: { bindings: Record<string, { value: string }>[] } }>(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`);
+  const byId = new Map<string, WDWork>();
+  for (const b of r?.results.bindings ?? []) {
+    const qid = b.item.value.split('/').pop()!;
+    const w = byId.get(qid) ?? { qid, label: b.itemLabel?.value ?? qid, authors: [], links: Number(b.links?.value ?? 0), pubs: [], incs: [] };
+    if (b.authorLabel && !w.authors.includes(b.authorLabel.value)) w.authors.push(b.authorLabel.value);
+    if (b.pub && !w.pubs.some((x) => x.time === b.pub.value)) w.pubs.push({ time: b.pub.value, prec: Number(b.pubPrec?.value ?? 9) });
+    if (b.inc && !w.incs.some((x) => x.time === b.inc.value)) w.incs.push({ time: b.inc.value, prec: Number(b.incPrec?.value ?? 9) });
+    byId.set(qid, w);
+  }
+  return [...byId.values()];
+}

@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { applyBookPatch } from './books';
-import { fillPatch, judge, rankCandidates, yearNeedsReview, type Candidate } from './match';
-import { authorPhotoUrl, getAuthor, getWork, searchByAuthor, searchWorks, textOf, wikidataBirthplace } from './openlibrary';
+import { fillPatch, judge, pickFirstAppeared, rankCandidates, yearNeedsReview, type Candidate, type FirstAppeared } from './match';
+import { authorPhotoUrl, getAuthor, getWork, searchByAuthor, searchWorks, textOf, wikidataBirthplace, wikidataWorks } from './openlibrary';
 import { useStore, type Change } from './store';
 import type { Author, Book, CacheRow } from './types';
-import { nameKey, now } from './util';
+import { nameKey, now, sortTitle } from './util';
 
 export interface ReviewItem {
   bookId: string;
-  kind: 'match' | 'year';
+  kind: 'match' | 'year' | 'wdyear';
+  fa?: FirstAppeared;
   cand: Candidate | null;
   others: Candidate[];
   titleFix?: string;
@@ -16,7 +17,10 @@ export interface ReviewItem {
   heldYear?: number;
 }
 
-interface RunState { running: boolean; phase: 'books' | 'authors' | 'idle'; done: number; total: number; applied: number; review: number; none: number; error: string | null; current: string }
+/** A year the Wikidata check changed, kept so you can see it and put it back. */
+export interface YearChange { bookId: string; from: { year: number | null; approx: boolean; source: string | null }; to: { year: number; approx: boolean }; label: string; qid: string }
+
+interface RunState { running: boolean; phase: 'books' | 'years' | 'authors' | 'idle'; done: number; total: number; applied: number; review: number; none: number; error: string | null; current: string }
 interface Enricher {
   state: RunState;
   start(): void;
@@ -26,6 +30,12 @@ interface Enricher {
   /** Fill a book in from a chosen result; optionally take the suggested title / author spelling too. */
   applyCandidate(b: Book, c: Candidate, opts?: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null }): Promise<void>;
   dismissReview(bookId: string): Promise<void>;
+  /** When this book first appeared, per Wikidata (null if Wikidata doesn't know it). */
+  firstAppearedFor(b: Book): Promise<FirstAppeared | null>;
+  /** Puts Wikidata's year on a book (from a review), or puts back the year it replaced. */
+  acceptYear(bookId: string, fa: FirstAppeared): Promise<void>;
+  undoYearChange(c: YearChange): Promise<void>;
+  keepYearChanges(bookIds: string[]): Promise<void>;
 }
 
 const Ctx = createContext<Enricher | null>(null);
@@ -91,6 +101,68 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
   };
   const putRow = (row: CacheRow): Change => ({ table: 'bk_cache', before: ref.current.data.bk_cache.find((x) => x.id === row.id) ?? null, after: row });
 
+  const firstAppearedFor = useCallback(async (b: Book): Promise<FirstAppeared | null> => {
+    const names = authorsOf(b.id).map((a) => a.name);
+    const main = b.title.split(':')[0].trim();
+    let fa = pickFirstAppeared({ title: b.title, authors: names }, await wikidataWorks(main, names.length > 0));
+    if (!fa && sortTitle(main) !== main) fa = pickFirstAppeared({ title: b.title, authors: names }, await wikidataWorks(sortTitle(main), names.length > 0));
+    return fa;
+  }, []);
+
+  /** The year patch for a Wikidata result. A full date only comes with it when Wikidata has one; a date that no longer fits the year is cleared. */
+  const yearPatch = (b: Book, fa: FirstAppeared): Partial<Book> => {
+    const p: Partial<Book> = { wikidata_id: fa.qid, pub_year: fa.year, pub_year_approx: fa.approx, pub_year_source: 'wikidata' };
+    if (fa.date) p.pub_date = fa.date;
+    else if (b.pub_date && !b.pub_date.startsWith(String(fa.year))) p.pub_date = null;
+    return p;
+  };
+
+  /** Checks one book's year against Wikidata and applies the rule (your own years are never touched). */
+  const checkYear = async (b0: Book): Promise<'set' | 'changed' | 'review' | 'kept' | 'none'> => {
+    const fa = await firstAppearedFor(b0);
+    const b = ref.current.ix.books.get(b0.id) ?? b0;
+    const mark = (status: string) => putRow(cacheRow(`wd:${b.id}`, 'wd', { status, qid: fa?.qid ?? null }));
+    if (!fa) { await ref.current.commit('Year check', [mark('none')], { quiet: true, noUndo: true }); return 'none'; }
+    if (b.pub_year_source === 'you') {
+      await ref.current.commit('Year check', [...(b.wikidata_id ? [] : [bookChange(b, { wikidata_id: fa.qid })]), mark('kept')], { quiet: true, noUndo: true });
+      return 'kept';
+    }
+    const same = b.pub_year === fa.year && b.pub_year_approx === fa.approx;
+    if (!same && !fa.strong) {
+      const item: ReviewItem = { bookId: b.id, kind: 'wdyear', cand: null, others: [], fa };
+      await ref.current.commit('Year check', [putRow(cacheRow(`review:${b.id}`, 'review', item)), mark('review')], { quiet: true, noUndo: true });
+      return 'review';
+    }
+    const changes: Change[] = [bookChange(b, yearPatch(b, fa)), mark(same ? 'same' : 'changed')];
+    if (!same && b.pub_year !== null) {
+      const log: YearChange = { bookId: b.id, from: { year: b.pub_year, approx: b.pub_year_approx, source: b.pub_year_source }, to: { year: fa.year, approx: fa.approx }, label: fa.label, qid: fa.qid };
+      changes.push(putRow(cacheRow(`wdlog:${b.id}`, 'wdlog', log)));
+    }
+    // An "ancient year" question from Open Library is answered now
+    const pending = ref.current.data.bk_cache.find((r) => r.id === `review:${b.id}`);
+    if (pending && (pending.payload as ReviewItem).kind === 'year') changes.push({ table: 'bk_cache', before: pending, after: null });
+    await ref.current.commit('Year check', changes, { quiet: true, noUndo: true });
+    return same ? 'set' : 'changed';
+  };
+
+  const acceptYear = useCallback(async (bookId: string, fa: FirstAppeared) => {
+    const b = ref.current.ix.books.get(bookId);
+    if (!b) return;
+    await ref.current.commit(`Year set for “${b.title}”`, [bookChange(b, yearPatch(b, fa)), ...removeRow(`review:${bookId}`), putRow(cacheRow(`wd:${bookId}`, 'wd', { status: 'accepted', qid: fa.qid }))]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const undoYearChange = useCallback(async (c: YearChange) => {
+    const b = ref.current.ix.books.get(c.bookId);
+    if (!b) return;
+    await ref.current.commit(`Year put back for “${b.title}”`, [
+      bookChange(b, { pub_year: c.from.year, pub_year_approx: c.from.approx, pub_year_source: 'you' }), ...removeRow(`wdlog:${c.bookId}`),
+    ]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const keepYearChanges = useCallback(async (ids: string[]) => {
+    await ref.current.commit('Kept', ids.flatMap((id) => removeRow(`wdlog:${id}`)), { quiet: true, noUndo: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const applyCandidate = useCallback(async (b0: Book, c: Candidate, opts: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null } = {}) => {
     const b = ref.current.ix.books.get(b0.id) ?? b0;
     const work = await getWork(c.key).catch(() => null);
@@ -103,7 +175,9 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
       bookChange(b, patch), ...authorChanges(b, c, opts.fixAuthor),
       ...removeRow(`review:${b.id}`), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: c.key })),
     ]);
-  }, []);
+    // Check the year with the book as it is now (its title may just have been corrected)
+    if (opts.year === undefined) await checkYear(ref.current.ix.books.get(b.id) ?? { ...b, ...patch }).catch(() => undefined);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dismissReview = useCallback(async (bookId: string) => {
     await ref.current.commit('Skipped', [...removeRow(`review:${bookId}`), putRow(cacheRow(`match:${bookId}`, 'match', { status: 'skipped' }))], { quiet: true });
@@ -171,6 +245,19 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
           setState((s) => ({ ...s, done: i + 1, applied, review, none }));
         }
         if (!stop.current) {
+          const checked = new Set(ref.current.data.bk_cache.filter((r) => r.source === 'wd').map((r) => r.id.slice(3)));
+          const books = ref.current.data.bk_books.filter((b) => !checked.has(b.id));
+          setState((s) => ({ ...s, phase: 'years', done: 0, total: books.length }));
+          for (let i = 0; i < books.length; i++) {
+            if (stop.current) break;
+            const b = ref.current.ix.books.get(books[i].id);
+            if (!b) continue;
+            setState((s) => ({ ...s, current: b.title }));
+            await checkYear(b);
+            setState((s) => ({ ...s, done: i + 1 }));
+          }
+        }
+        if (!stop.current) {
           const doneAuthors = new Set(ref.current.data.bk_cache.filter((r) => r.source === 'author').map((r) => r.id.slice(7)));
           const authors = ref.current.data.bk_authors.filter((a) => a.ol_author_id && !doneAuthors.has(a.id));
           setState((s) => ({ ...s, phase: 'authors', done: 0, total: authors.length }));
@@ -190,5 +277,5 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
 
   const pause = useCallback(() => { stop.current = true; }, []);
 
-  return <Ctx.Provider value={{ state, start, pause, candidatesFor, applyCandidate, dismissReview }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ state, start, pause, candidatesFor, applyCandidate, dismissReview, firstAppearedFor, acceptYear, undoYearChange, keepYearChanges }}>{children}</Ctx.Provider>;
 }
