@@ -1,3 +1,4 @@
+import { EpubControls } from './Epub';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { isEdited } from '../lib/books';
@@ -149,7 +150,7 @@ export function DetailsBody({ b }: { b: Book }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <button type="button" className="btn" onClick={() => setLookup(true)}>Look up online</button>
           <button type="button" className="btn" onClick={() => setCoverPick(true)}>Change cover</button>
-          <button type="button" className="btn" disabled title="Coming in Stage 4">Attach EPUB</button>
+          <EpubControls b={b} />
         </div>
       </div>
       <TextField b={b} col={colOf('title')} />

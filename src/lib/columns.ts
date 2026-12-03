@@ -31,6 +31,7 @@ export const BUILTIN: Col[] = [
   { key: 'pub_year_source', label: 'Year source', kind: 'text', width: 104, get: (b) => b.pub_year_source, text: (b) => YEAR_SOURCE[b.pub_year_source ?? ''] ?? '' },
   { key: 'rating', label: 'Rating', kind: 'rating', width: 84, get: (b) => b.rating, edit: 'rating' },
   { key: 'progress', label: '% Complete', kind: 'progress', width: 92, get: (b) => b.progress || null, edit: 'progress' },
+  { key: 'epub', label: 'EPUB', kind: 'text', width: 64, get: (b) => (b.epub_key ? 'epub' : null), text: (b) => (b.epub_key ? 'EPUB' : '') },
   { key: 'status', label: 'Status', kind: 'status', width: 104, get: (b) => b.status, text: (b) => STATUS_LABEL[b.status], edit: 'status', options: Object.keys(STATUS_LABEL) },
   { key: 'date_completed', label: 'Date completed', kind: 'date', width: 124, get: (b) => b.date_completed, text: (b) => dateLabel(b.date_completed), edit: 'date_completed' },
   { key: 'date_started', label: 'Date started', kind: 'date', width: 116, get: (b) => b.date_started, text: (b) => dateLabel(b.date_started), edit: 'date_started' },

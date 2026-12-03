@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { supabase } from './lib/db';
@@ -9,6 +9,8 @@ import { LibraryPage } from './pages/LibraryPage';
 import { Authors } from './pages/Authors';
 import { BookPage, Placeholder, ReadingNow } from './pages/Pages';
 import { Review } from './pages/Review';
+
+const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
 import { Settings } from './pages/Settings';
 
 /** First run: makes the default "Reading List". */
@@ -46,6 +48,7 @@ function Routed() {
         <Route path="/tag/:id" element={<LibraryPage scope="tag" />} />
         <Route path="/view/:id" element={<LibraryPage scope="view" />} />
         <Route path="/book/:id" element={<BookPage />} />
+        <Route path="/read/:id" element={<Suspense fallback={<div className="reader-msg">Opening…</div>}><Reader /></Suspense>} />
         <Route path="/authors" element={<Authors />} />
         <Route path="/author/:id" element={<LibraryPage scope="author" />} />
         <Route path="/series/:id" element={<LibraryPage scope="series" />} />

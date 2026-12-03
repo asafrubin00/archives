@@ -1,3 +1,4 @@
+import { EpubControls } from '../components/Epub';
 import { Link, useParams } from 'react-router-dom';
 import { DetailsBody } from '../components/Details';
 import { Cover } from '../components/ui';
@@ -25,6 +26,7 @@ export function BookPage() {
           {b.subtitle && <div className="muted">{b.subtitle}</div>}
           <div style={{ marginTop: 4 }}>{authors.map((a, i) => <span key={a.id}>{i > 0 && ', '}<Link className="alink" to={`/author/${a.id}`}>{a.name}</Link></span>)}{b.pub_year !== null && <span className="muted"> · {yearLabel(b.pub_year, b.pub_year_approx)}</span>}</div>
           <div className="row" style={{ marginTop: 6, gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR[b.status] }} />{STATUS_LABEL[b.status]}</div>
+          {b.epub_key && <div className="row" style={{ marginTop: 8 }}><EpubControls b={b} compact /></div>}
         </div>
       </div>
       {series && (
@@ -44,16 +46,18 @@ export function BookPage() {
 /** Stage 1 stand-in for the oak table: what you're reading, compact. */
 export function ReadingNow() {
   const { data, ix } = useStore();
-  const reading = data.bk_books.filter((b) => b.status === 'reading');
+  const opened = (b: { id: string; last_opened_at: string | null }) => ix.readingState.get(b.id)?.updated_at ?? b.last_opened_at ?? '';
+  const reading = data.bk_books.filter((b) => b.status === 'reading').sort((a, b) => opened(b).localeCompare(opened(a)));
   return (
     <div className="page">
       <h1>Reading Now</h1>
-      <p className="muted" style={{ marginTop: -6 }}>The oak table arrives in Stage 6. For now, here’s what you’re reading.</p>
+      <p className="muted" style={{ marginTop: -6 }}>The oak table arrives in Stage 6. For now: what you’re reading, last opened first. Tap one with an EPUB to carry on.</p>
       {reading.length ? (
         <div className="grid" style={{ padding: 0, gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
           {reading.map((b) => (
-            <Link key={b.id} to={`/book/${b.id}`} className="gcard">
+            <Link key={b.id} to={b.epub_key ? `/read/${b.id}` : `/book/${b.id}`} className="gcard" title={b.epub_key ? 'Continue reading' : 'No EPUB attached yet'}>
               <Cover book={b} w="100%" />
+              {b.progress > 0 && <span className="bar" style={{ marginTop: 2 }}><span style={{ width: `${b.progress}%` }} /></span>}
               <span className="gt">{b.title}</span>
               <span className="ga">{(ix.authorsByBook.get(b.id) ?? []).map((a) => a.name).join(', ')}</span>
             </Link>

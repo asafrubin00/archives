@@ -100,6 +100,15 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const toastEl = toast && (
+    <div className={`toast${toast.error ? ' err' : ''}`} role="status" key={toast.id}>
+      {toast.text}
+      {toast.undo && <button type="button" className="btn" onClick={undo}><Icon name="undo" size={13} />Undo</button>}
+    </div>
+  );
+  // The Reader takes the whole screen: no top bar
+  if (loc.pathname.startsWith('/read/')) return <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>{children}{toastEl}</Ctx.Provider>;
+
   return (
     <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>
       <header className="topbar">
@@ -138,12 +147,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="tabbar" aria-label="Sections">
         {SECTIONS.map((s) => <NavLink key={s.to} to={s.to} end={s.end}><Icon name={s.icon} size={18} />{s.label}</NavLink>)}
       </nav>
-      {toast && (
-        <div className={`toast${toast.error ? ' err' : ''}`} role="status" key={toast.id}>
-          {toast.text}
-          {toast.undo && <button type="button" className="btn" onClick={undo}><Icon name="undo" size={13} />Undo</button>}
-        </div>
-      )}
+      {toastEl}
     </Ctx.Provider>
   );
 }

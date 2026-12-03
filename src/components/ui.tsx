@@ -24,6 +24,11 @@ const P: Record<string, string> = {
   undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
+  chevL: 'M15 5l-7 7 7 7',
+  toc: 'M4 6h16M4 12h10M4 18h13',
+  bookmark: 'M6 3h12v18l-6-4-6 4z',
+  type: 'M4 7V5h16v2M12 5v14M9 19h6',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
 };
 
 export function Icon({ name, size = 15, stroke = 2 }: { name: keyof typeof P | string; size?: number; stroke?: number }) {

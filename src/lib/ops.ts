@@ -72,6 +72,8 @@ export function useOps() {
     for (const r of data.bk_book_authors) if (drop.has(r.book_id)) changes.push({ table: 'bk_book_authors', before: r, after: null });
     for (const r of data.bk_book_tags) if (drop.has(r.book_id)) changes.push({ table: 'bk_book_tags', before: r, after: null });
     for (const r of data.bk_list_items) if (drop.has(r.book_id)) changes.push({ table: 'bk_list_items', before: r, after: null });
+    for (const r of data.bk_reading_state) if (drop.has(r.book_id)) changes.push({ table: 'bk_reading_state', before: r, after: null });
+    for (const r of data.bk_annotations) if (drop.has(r.book_id)) changes.push({ table: 'bk_annotations', before: r, after: null });
     await commit(`Deleted ${ids.length === 1 ? 'a book' : `${ids.length} books`}`, changes);
   }, [data, ix, commit]);
 

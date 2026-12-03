@@ -1,3 +1,4 @@
+import { EpubBulk, StorageMeter } from '../components/Epub';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/ui';
@@ -73,6 +74,11 @@ export function Settings() {
         {done && <div className="row"><span>{done}</span><button type="button" className="btn" onClick={() => { undo(); setDone(null); }}><Icon name="undo" size={13} />Undo import</button></div>}
       </section>
       <FillIn />
+      <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <b>EPUBs</b>
+        <p className="muted" style={{ margin: 0 }}>Add many EPUBs at once. Each is matched to a book you already have, or added as a new one. To add one to a single book, use Attach EPUB on that book.</p>
+        <div className="row" style={{ alignItems: 'flex-start', gap: 14, flexWrap: 'wrap' }}><EpubBulk /><StorageMeter /></div>
+      </section>
       <section className="panel">
         <b>Your library</b>
         <div className="stats" style={{ marginTop: 10 }}>

@@ -9,7 +9,7 @@ import { nameKey, sortTitle } from './util';
 
 const emptyIx = (): Indexes => ({
   books: new Map(), authors: new Map(), authorByKey: new Map(), authorsByBook: new Map(), booksByAuthor: new Map(),
-  tagsByBook: new Map(), booksByTag: new Map(), itemsByList: new Map(), listsByBook: new Map(), settings: new Map(), series: new Map(),
+  tagsByBook: new Map(), booksByTag: new Map(), itemsByList: new Map(), listsByBook: new Map(), settings: new Map(), series: new Map(), readingState: new Map(), annotationsByBook: new Map(),
 });
 const none: Existing = { books: [], authors: [], bookAuthors: [], tags: [], bookTags: [] };
 
@@ -188,7 +188,7 @@ describe('sorting and filtering', () => {
 describe('undo', () => {
   it('applying before-states restores exactly, including deletes and creates', () => {
     const a = newBook({ title: 'A' }), b = newBook({ title: 'B' });
-    const base = { bk_books: [a, b], bk_authors: [], bk_book_authors: [], bk_series: [], bk_tags: [], bk_book_tags: [], bk_lists: [], bk_list_items: [], bk_fields: [], bk_settings: [], bk_cache: [] } as DataSet;
+    const base = { bk_books: [a, b], bk_authors: [], bk_book_authors: [], bk_series: [], bk_tags: [], bk_book_tags: [], bk_lists: [], bk_list_items: [], bk_fields: [], bk_settings: [], bk_cache: [], bk_reading_state: [], bk_annotations: [] } as DataSet;
     const c = newBook({ title: 'C' });
     const changes = [
       { table: 'bk_books' as const, id: a.id, before: a, after: { ...a, rating: 4 } },

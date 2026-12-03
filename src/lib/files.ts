@@ -1,0 +1,108 @@
+import { createStore, del, get, keys, set } from 'idb-keyval';
+import { mode, supabase } from './db';
+import type { Book } from './types';
+
+// EPUB files. In the cloud they live on Cloudflare R2 (through /api/epub); every opened file is also kept on this
+// device, so books open instantly and work offline. Local mode (no Supabase) keeps them on the device only.
+
+const cache = createStore('archives-epubs', 'files');
+interface Cached { sha: string; blob: Blob; at: number }
+
+export async function sha256(blob: Blob): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function api<T>(body: Record<string, unknown>): Promise<T> {
+  const { data } = await supabase!.auth.getSession();
+  const r = await fetch('/api/epub', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({ error: `Storage error (${r.status})` }));
+  if (!r.ok) throw new Error((j as { error?: string }).error ?? `Storage error (${r.status})`);
+  return j as T;
+}
+
+let persisted = false;
+/** Asks the browser not to clear the offline copies when space runs low. */
+function keep() {
+  if (persisted) return;
+  persisted = true;
+  void navigator.storage?.persist?.();
+}
+
+/** Uploads a file for a book. Returns the fields to save on the book. */
+export async function uploadEpub(bookId: string, file: Blob, onProgress?: (fraction: number) => void): Promise<Pick<Book, 'epub_key' | 'epub_size' | 'epub_sha256'>> {
+  const sha = await sha256(file);
+  let key = `local:${bookId}`;
+  if (mode === 'cloud') {
+    const { key: k, url } = await api<{ key: string; url: string }>({ action: 'upload', bookId, sha256: sha, size: file.size });
+    await put(url, file, onProgress);
+    key = k;
+  }
+  await set(bookId, { sha, blob: file, at: Date.now() } satisfies Cached, cache);
+  keep();
+  return { epub_key: key, epub_size: file.size, epub_sha256: sha };
+}
+
+/** PUT with upload progress (fetch can't report it). */
+function put(url: string, file: Blob, onProgress?: (fraction: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.setRequestHeader('Content-Type', 'application/epub+zip');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => (x.status < 300 ? resolve() : reject(new Error(`Upload failed (${x.status})`)));
+    x.onerror = () => reject(new Error('Upload failed: couldn’t reach storage. Check the R2 CORS setting.'));
+    x.send(file);
+  });
+}
+
+/** The book's file: from this device if it's here and current, otherwise downloaded (and kept for next time). */
+export async function getEpub(book: Book, onProgress?: (fraction: number) => void): Promise<Blob> {
+  if (!book.epub_key) throw new Error('This book has no EPUB attached.');
+  const hit = await get<Cached>(book.id, cache);
+  if (hit && (!book.epub_sha256 || hit.sha === book.epub_sha256)) { void set(book.id, { ...hit, at: Date.now() }, cache); return hit.blob; }
+  if (book.epub_key.startsWith('local:')) throw new Error('This EPUB was added on another device and only lives there.');
+  const { url } = await api<{ url: string }>({ action: 'download', key: book.epub_key });
+  const blob = await download(url, onProgress);
+  await set(book.id, { sha: book.epub_sha256 ?? '', blob, at: Date.now() } satisfies Cached, cache);
+  keep();
+  return blob;
+}
+
+async function download(url: string, onProgress?: (fraction: number) => void): Promise<Blob> {
+  const r = await fetch(url);
+  if (!r.ok || !r.body) throw new Error(`Download failed (${r.status})`);
+  const total = Number(r.headers.get('content-length') ?? 0);
+  const reader = r.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    if (total) onProgress?.(got / total);
+  }
+  return new Blob(parts as BlobPart[], { type: 'application/epub+zip' });
+}
+
+export async function isOnDevice(bookId: string) {
+  return (await keys(cache)).includes(bookId);
+}
+
+/** Deletes the stored file (and this device's copy). */
+export async function removeEpub(book: Book) {
+  if (mode === 'cloud' && book.epub_key && !book.epub_key.startsWith('local:')) await api({ action: 'delete', key: book.epub_key });
+  await del(book.id, cache);
+}
+
+export async function storageUsage(): Promise<{ bytes: number; files: number; limit: number } | null> {
+  if (mode !== 'cloud') return null;
+  return api({ action: 'usage' });
+}
+
+export const GB = 1024 ** 3;
+export const fmtSize = (n: number) => (n >= GB ? `${(n / GB).toFixed(2)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
