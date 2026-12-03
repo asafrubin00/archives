@@ -24,7 +24,7 @@ function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
       <div className="review-ours">
         <Cover book={book} w={30} h={45} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/book/${book.id}`} className="title-link clip" style={{ display: 'block' }}>{book.title}</Link>
+          <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'}{book.pub_year !== null ? ` · ${yearLabel(book.pub_year, book.pub_year_approx)}` : ''}</span>
           {item.titleFix && <label className="fix"><input type="checkbox" checked={fixTitle} onChange={(e) => setFixTitle(e.target.checked)} />Title → <b>{item.titleFix}</b></label>}
           {item.authorFix && <label className="fix"><input type="checkbox" checked={fixAuthor} onChange={(e) => setFixAuthor(e.target.checked)} />Author → <b>{item.authorFix.to}</b></label>}
@@ -62,7 +62,7 @@ function YearItem({ item, book }: { item: ReviewItem; book: Book }) {
       <div className="review-ours">
         <Cover book={book} w={30} h={45} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/book/${book.id}`} className="title-link clip" style={{ display: 'block' }}>{book.title}</Link>
+          <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'}</span>
         </div>
       </div>
@@ -87,7 +87,7 @@ function WdYearItem({ item, book }: { item: ReviewItem; book: Book }) {
       <div className="review-ours">
         <Cover book={book} w={30} h={45} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/book/${book.id}`} className="title-link clip" style={{ display: 'block' }}>{book.title}</Link>
+          <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'} · now {book.pub_year !== null ? yearLabel(book.pub_year, book.pub_year_approx) : 'no year'}</span>
         </div>
       </div>
@@ -112,7 +112,7 @@ function ChangeItem({ c, book }: { c: YearChange; book: Book }) {
       <div className="review-ours">
         <Cover book={book} w={30} h={45} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/book/${book.id}`} className="title-link clip" style={{ display: 'block' }}>{book.title}</Link>
+          <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'}</span>
         </div>
       </div>

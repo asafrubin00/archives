@@ -53,6 +53,9 @@ describe('importing the spreadsheet', () => {
     expect(mw[1].title).toBe('The School of Life: An Emotional Education');
     expect(titleCase('IRRESISTIBLE: WHY WE CAN’T STOP CHECKING, SCROLLING, CLICKING AND WATCHING')).toBe('Irresistible: Why We Can’t Stop Checking, Scrolling, Clicking and Watching');
     expect(titleCase('THE LORD OF THE RINGS')).toBe('The Lord of the Rings');
+    expect(titleCase("MAN'S SEARCH FOR MEANING")).toBe("Man's Search for Meaning");
+    expect(titleCase('THE WORLD’S LONGEST STUDY')).toBe('The World’s Longest Study');
+    expect(titleCase("'TIS THE SEASON")).toBe("'Tis the Season");
     expect(titleCase('Already Mixed Case of Text')).toBe('Already Mixed Case of Text');
   });
   it('reads Modern Wisdom extras', () => {

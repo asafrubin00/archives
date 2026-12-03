@@ -18,7 +18,7 @@ export function CandidateRow({ c, picked, onPick, right }: { c: Candidate; picke
       onKeyDown={(e) => { if (onPick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(); } }}>
       <span className="cand-cover">{c.cover ? <img src={c.cover.replace('-M.jpg', '-S.jpg')} alt="" loading="lazy" /> : null}</span>
       <span style={{ minWidth: 0, flex: 1 }}>
-        <b className="clip" style={{ display: 'block' }}>{c.title}{c.subtitle ? <span className="muted" style={{ fontWeight: 400 }}>: {c.subtitle}</span> : null}</b>
+        <b style={{ display: 'block', overflowWrap: 'anywhere' }}>{c.title}{c.subtitle ? <span className="muted" style={{ fontWeight: 400 }}>: {c.subtitle}</span> : null}</b>
         <span className="muted clip" style={{ display: 'block', fontSize: 12 }}>{c.authors.slice(0, 3).join(', ') || '—'} · {c.editions} edition{c.editions === 1 ? '' : 's'}{c.year ? ` on file since ${yearLabel(c.year)}` : ''}</span>
       </span>
       {right}

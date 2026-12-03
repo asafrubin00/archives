@@ -35,7 +35,8 @@ export function titleCase(s: string): string {
     first = /[:.?!—–]$/.test(w);
     const bare = w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
     if (!startsSentence && SMALL.has(bare)) return w;
-    return w.replace(/(^|[-‐/(“"'‘])([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
+    // Capitalise the start of each part ("Self-Help", "(Book"), but not after an apostrophe inside a word ("Man's", "Can't")
+    return w.replace(/(^|[-‐/(“"‘]|(?<![a-z])['’])([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
   }).join(' ');
 }
 
