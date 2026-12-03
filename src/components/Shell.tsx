@@ -106,8 +106,8 @@ export function Shell({ children }: { children: ReactNode }) {
       {toast.undo && <button type="button" className="btn" onClick={undo}><Icon name="undo" size={13} />Undo</button>}
     </div>
   );
-  // The Reader takes the whole screen: no top bar
-  if (loc.pathname.startsWith('/read/')) return <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>{children}{toastEl}</Ctx.Provider>;
+  // The Reader and the oak table take the whole screen: no top bar
+  if (loc.pathname.startsWith('/read/') || loc.pathname === '/') return <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>{children}{toastEl}</Ctx.Provider>;
 
   return (
     <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>

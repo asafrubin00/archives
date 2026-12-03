@@ -7,10 +7,11 @@ import { useOps } from './lib/ops';
 import { StoreProvider, useStore } from './lib/store';
 import { LibraryPage } from './pages/LibraryPage';
 import { Authors } from './pages/Authors';
-import { BookPage, ReadingNow } from './pages/Pages';
+import { BookPage } from './pages/Pages';
 import { Notes } from './pages/Notes';
 import { Review } from './pages/Review';
 
+const OakTable = lazy(() => import('./pages/OakTable').then((m) => ({ default: m.OakTable })));
 const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
 import { Settings } from './pages/Settings';
 
@@ -42,7 +43,7 @@ function Routed() {
     <>
       <FirstRun />
       <Routes>
-        <Route path="/" element={<ReadingNow />} />
+        <Route path="/" element={<Suspense fallback={<div className="oak" />}><OakTable /></Suspense>} />
         <Route path="/library" element={<LibraryPage scope="all" />} />
         <Route path="/library/status/:status" element={<LibraryPage scope="status" />} />
         <Route path="/list/:id" element={<LibraryPage scope="list" />} />
