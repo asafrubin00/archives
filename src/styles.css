@@ -331,7 +331,7 @@ select.input { padding-right: 4px; }
 @media (hover: none) { .note-row .note-meta .btn.tiny, .note-row .note-meta .dotbtn.tiny { visibility: visible !important; } }
 
 /* Reading Now: the oak table */
-.oak { position: fixed; inset: 0; overflow: hidden; background: #2a1d12; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.oak { position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; overflow: hidden; background: #2a1d12; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .oak-wood { position: absolute; inset: 0; background-image: url(/oak/oak-1024.webp); background-image: -webkit-image-set(url(/oak/oak-1024.webp) 1x, url(/oak/oak-2048.webp) 2x); background-image: image-set(url(/oak/oak-1024.webp) 1x, url(/oak/oak-2048.webp) 2x); background-size: 1100px; background-position: center; }
 .oak.dark .oak-wood { filter: brightness(.78) saturate(1.08); }
 .oak-light { position: absolute; inset: 0; pointer-events: none; }
@@ -401,3 +401,11 @@ select.input { padding-right: 4px; }
 @media (prefers-reduced-motion: reduce) { .oak-book, .oak-shadow::before, .oak-shadow::after, .oak-dim { transition-duration: .01s; } .oak-info { animation: none; } }
 .oak.light .oak-corner .icon-btn, .oak.light .oak-icon { color: #2b1d10; opacity: .55; }
 .oak.light .oak-corner .icon-btn:hover, .oak.light .oak-icon:hover { background: rgba(255,255,255,.3); opacity: 1; }
+
+/* Typeset cover (no cover image), sized to the book */
+.ct-large { position: absolute; inset: 7% 9%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6cqw; text-align: center; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline: 1px solid color-mix(in srgb, currentColor 22%, transparent); outline-offset: 3cqw; padding: 8cqw 6cqw; }
+.ct-large .ct-t { font-family: var(--serif); font-weight: 700; line-height: 1.1; font-size: min(14cqw, calc(118cqw / var(--lw)), calc(260cqw / (var(--len) + 6))); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; text-wrap: balance; }
+.ct-large .ct-rule { width: 22%; height: 1px; background: currentColor; opacity: .6; flex: none; }
+.ct-large .ct-a { font-family: var(--serif); font-size: min(7.5cqw, 15px); letter-spacing: .08em; text-transform: uppercase; opacity: .85; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A soft dark pool behind the picked-up book's details, so the books underneath don't fight the text */
+.oak-info::before { content: ''; position: absolute; inset: -28px -36px; z-index: -1; border-radius: 40px; background: radial-gradient(closest-side, rgba(8, 4, 1, .62), rgba(8, 4, 1, .35) 70%, transparent); pointer-events: none; }

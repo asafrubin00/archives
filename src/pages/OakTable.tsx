@@ -17,13 +17,29 @@ function seeded(id: string) {
   return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+/** The visible screen size. Reads the visual viewport too, because some iPad browsers (Chrome) are slow to update the
+ *  page width after a rotation, which left the table covering only part of the screen. */
+const screenSize = () => {
+  const vv = window.visualViewport;
+  const ok = vv && Math.abs(vv.scale - 1) < 0.01;
+  return { w: Math.round(Math.max(window.innerWidth, ok ? vv!.width : 0)), h: Math.round(ok ? vv!.height : window.innerHeight) };
+};
 function useViewport() {
-  const [v, setV] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const [v, setV] = useState(screenSize);
   useEffect(() => {
     let raf = 0;
-    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setV({ w: window.innerWidth, h: window.innerHeight })); };
-    window.addEventListener('resize', on);
-    return () => { window.removeEventListener('resize', on); cancelAnimationFrame(raf); };
+    const timers: number[] = [];
+    const read = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setV((o) => { const n = screenSize(); return n.w === o.w && n.h === o.h ? o : n; })); };
+    const rotated = () => { read(); for (const ms of [150, 400, 900]) timers.push(window.setTimeout(read, ms)); };
+    window.addEventListener('resize', read);
+    window.visualViewport?.addEventListener('resize', read);
+    window.addEventListener('orientationchange', rotated);
+    screen.orientation?.addEventListener?.('change', rotated);
+    return () => {
+      window.removeEventListener('resize', read); window.visualViewport?.removeEventListener('resize', read);
+      window.removeEventListener('orientationchange', rotated); screen.orientation?.removeEventListener?.('change', rotated);
+      cancelAnimationFrame(raf); timers.forEach(clearTimeout);
+    };
   }, []);
   return v;
 }
@@ -90,7 +106,7 @@ export function OakTable() {
   const pbAuthors = pb ? (ix.authorsByBook.get(pb.id) ?? []).map((a) => a.name).join(', ') : '';
 
   return (
-    <div className={`oak ${theme}`} onClick={() => setMenu(false)}>
+    <div className={`oak ${theme}`} style={{ width: W, height: H }} onClick={() => setMenu(false)}>
       <div className="oak-wood" />
       <div className="oak-light" />
 
@@ -107,7 +123,7 @@ export function OakTable() {
             onTransitionEnd={(e) => { if (e.propertyName === 'transform' && !up && lifted === b.id) setLifted(null); }}>
             <span className="oak-shadow" />
             <span className="oak-pages" />
-            <span className="oak-face"><Cover book={b} w="100%" h="100%" large fontSize={Math.round(s.h / 14)} /></span>
+            <span className="oak-face"><Cover book={b} w="100%" h="100%" large fontSize={Math.round(s.h / 14)} author={(ix.authorsByBook.get(b.id) ?? []).map((a) => a.name).join(', ')} /></span>
             <span className="oak-sheen" />
           </button>
         );
