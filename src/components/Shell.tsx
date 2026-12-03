@@ -3,6 +3,9 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/db';
 import { NavButtons, useScrollMemory } from '../lib/nav';
 import { useStore, type Indexes } from '../lib/store';
+import { clearCopy } from '../lib/offline';
+import { useUpdateReady } from '../lib/pwa';
+import { clearDeviceBooks } from '../lib/files';
 import type { Book, DataSet } from '../lib/types';
 import { norm } from '../lib/util';
 import { Cover, Icon, Popover } from './ui';
@@ -88,7 +91,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav = useNavigate();
   const loc = useLocation();
   const searchRef = useRef<HTMLInputElement>(null);
-  const { toast, undo } = useStore();
+  const { toast, undo, offline } = useStore();
+  const [updateReady, applyUpdate] = useUpdateReady();
 
   useEffect(() => { setSideOpen(false); }, [loc.pathname]);
   useEffect(() => {
@@ -100,6 +104,14 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const updateEl = updateReady && !loc.pathname.startsWith('/read/') && (
+    <button type="button" className="update-pill" onClick={applyUpdate}>New version ready · <b>Reload</b></button>
+  );
+  const offlineEl = offline && !loc.pathname.startsWith('/read/') && loc.pathname !== '/' && (
+    <span className="offline-chip" title={`Working from this device's copy (from ${new Date(offline.since).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}). Changes sync when you're back online.`}>
+      Offline{offline.waiting ? ` · ${offline.waiting} waiting` : ''}
+    </span>
+  );
   const toastEl = toast && (
     <div className={`toast${toast.error ? ' err' : ''}`} role="status" key={toast.id}>
       {toast.text}
@@ -107,7 +119,7 @@ export function Shell({ children }: { children: ReactNode }) {
     </div>
   );
   // The Reader and the oak table take the whole screen: no top bar
-  if (loc.pathname.startsWith('/read/') || loc.pathname === '/') return <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>{children}{toastEl}</Ctx.Provider>;
+  if (loc.pathname.startsWith('/read/') || loc.pathname === '/') return <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>{children}{toastEl}{updateEl}</Ctx.Provider>;
 
   return (
     <Ctx.Provider value={{ search, setSearch, sideOpen, setSideOpen }}>
@@ -118,6 +130,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {SECTIONS.map((s) => <NavLink key={s.to} to={s.to} end={s.end}>{s.label}</NavLink>)}
         </nav>
         <span className="spacer" />
+        {offlineEl}
         <div className="search-wrap">
           <label className="search">
             <Icon name="search" size={14} />
@@ -139,7 +152,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button type="button" className="icon-btn" aria-label="Account" aria-expanded={acct} onClick={() => setAcct(!acct)}><Icon name="user" /></button>
           <Popover open={acct} onClose={() => setAcct(false)} style={{ right: 0, top: 36 }}>
             <button type="button" className="opt-btn" onClick={() => { setAcct(false); nav('/settings'); }}>Settings &amp; import</button>
-            {supabase && <button type="button" className="opt-btn" onClick={() => { void supabase!.auth.signOut(); }}>Sign out</button>}
+            {supabase && <button type="button" className="opt-btn" onClick={() => { void (async () => { await clearCopy(); await clearDeviceBooks(); await supabase!.auth.signOut(); window.location.reload(); })(); }}>Sign out</button>}
           </Popover>
         </span>
       </header>
@@ -147,7 +160,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="tabbar" aria-label="Sections">
         {SECTIONS.map((s) => <NavLink key={s.to} to={s.to} end={s.end}><Icon name={s.icon} size={18} />{s.label}</NavLink>)}
       </nav>
-      {toastEl}
+      {toastEl}{updateEl}
     </Ctx.Provider>
   );
 }

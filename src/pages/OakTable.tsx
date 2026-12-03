@@ -51,7 +51,8 @@ export function layout(books: Book[], W: number, H: number): Spot[] {
   const n = books.length;
   if (!n) return [];
   const land = W > H;
-  const cols = land ? (n <= 4 ? n : Math.ceil(n / 2)) : (n === 1 ? 1 : 2);
+  // Upright: 2 across on a phone, 3 on a tablet once there are more than 4 books (bigger books, less empty table)
+  const cols = land ? (n <= 4 ? n : Math.ceil(n / 2)) : n === 1 ? 1 : W >= 600 && n > 4 ? 3 : 2;
   const rows = Math.ceil(n / cols);
   const left = W * 0.06, top = H * 0.1, areaW = W * 0.88, areaH = H * 0.82;
   const cw = areaW / cols, ch = areaH / rows;

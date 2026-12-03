@@ -82,10 +82,10 @@ export function Authors() {
   return (
     <div className="main" style={{ minHeight: '100vh' }}>
       <div className="toolbar">
-        <h1>Authors</h1>
-        <span className="faint num">{plural(rows.length, 'author')}</span>
+        <h1 style={{ whiteSpace: 'nowrap' }}>Authors</h1>
+        <span className="faint num hide-phone">{plural(rows.length, 'author')}</span>
         <span className="spacer" />
-        <input className="input" style={{ width: 200 }} placeholder="Find an author" value={q} aria-label="Find an author" onChange={(e) => setQ(e.target.value)} />
+        <input className="input" style={{ width: 200, minWidth: 0, flex: '0 1 200px' }} placeholder="Find an author" value={q} aria-label="Find an author" onChange={(e) => setQ(e.target.value)} />
         <div className="seg" role="group" aria-label="View">
           <button type="button" className={`btn${view === 'list' ? ' on' : ''}`} onClick={() => saveSetting('authors.view', 'list')}><Icon name="list" size={13} /><span className="hide-phone">List</span></button>
           <button type="button" className={`btn${view === 'grid' ? ' on' : ''}`} onClick={() => saveSetting('authors.view', 'grid')}><Icon name="grid" size={13} /><span className="hide-phone">Grid</span></button>

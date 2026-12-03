@@ -1,12 +1,23 @@
 {
+  "id": "/",
   "name": "Archives",
   "short_name": "Archives",
+  "description": "Your books: a reader and a library.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone"],
+  "orientation": "any",
   "background_color": "#111110",
   "theme_color": "#111110",
+  "categories": ["books", "education"],
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Library", "url": "/library", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Notes", "url": "/notes", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

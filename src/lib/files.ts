@@ -136,3 +136,9 @@ export const fmtSize = (n: number) => (n >= GB ? `${(n / GB).toFixed(2)} GB` : n
 export async function forgetOnDevice(bookId: string) {
   await del(bookId, cache).catch(() => undefined);
 }
+
+/** Removes every book file kept on this device (on sign-out). */
+export async function clearDeviceBooks() {
+  const { clear } = await import('idb-keyval');
+  await clear(cache).catch(() => undefined);
+}

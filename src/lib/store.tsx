@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { adapter, emptyData } from './db';
+import { adapter, emptyData, mode } from './db';
+import { addToOutbox, dropSent, isOffline, loadCopy, outbox, saveCopy, serial, type Pending } from './offline';
 import type { Annotation, Author, Book, DataSet, ReadingState, Row, Setting, TableName } from './types';
 import { nameKey, now } from './util';
 
@@ -40,6 +41,8 @@ interface Store {
   saveSetting(key: string, value: unknown): void;
   toast: Toast | null;
   say(text: string, opts?: { undo?: boolean; error?: boolean }): void;
+  /** Set while working from the copy on this device: when that copy was made, and how many changes are waiting. */
+  offline: { since: string; waiting: number } | null;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -108,9 +111,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data);
   dataRef.current = data;
 
+  const [offline, setOffline] = useState<{ since: string; waiting: number } | null>(null);
+  const writesSinceLoad = useRef(0);
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
+
+  /** Sends changes made offline, oldest first. Stops at the first one that still can't go. */
+  const flush = useCallback(() => serial(async () => {
+    const list = await outbox();
+    if (!list.length) return true;
+    let sent = 0;
+    for (const p of list) {
+      try {
+        for (const [t, rows] of p.ups) await adapter.upsert(t, rows as never[]);
+        for (const [t, ids] of p.dels) await adapter.remove(t, ids);
+        sent++;
+      } catch (e) {
+        if (!isOffline(e)) { sent++; continue; } // the database refused it: drop it rather than block everything behind it
+        break;
+      }
+    }
+    await dropSent(sent);
+    const left = (await outbox()).length;
+    if (!left && sent) setToast({ id: Date.now(), text: `Back online: ${sent} change${sent > 1 ? 's' : ''} synced` });
+    return !left;
+  }), []);
+
   useEffect(() => {
-    adapter.loadAll().then((d) => { setData(d); setLoading(false); }).catch((e: Error) => { setError(e.message); setLoading(false); });
-  }, []);
+    let cancelled = false;
+    (async () => {
+      // Open straight away from the copy on this device, then refresh from the server
+      const copy = mode === 'cloud' ? await loadCopy() : null;
+      if (copy && !cancelled) { setData(copy.data); setLoading(false); }
+      try {
+        if (mode === 'cloud') await flush();
+        writesSinceLoad.current = 0;
+        let d = await adapter.loadAll();
+        if (writesSinceLoad.current) { await new Promise((r) => setTimeout(r, 1200)); d = await adapter.loadAll(); }
+        if (cancelled) return;
+        setData(d); setLoading(false); setOffline(null);
+      } catch (e) {
+        if (cancelled) return;
+        if (copy) setOffline({ since: copy.at, waiting: (await outbox()).length }); // keep working from the device copy
+        else { setError((e as Error).message); setLoading(false); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [flush]);
+
+  // Keep the device copy up to date (cloud mode; local mode already lives on the device)
+  useEffect(() => {
+    if (mode !== 'cloud' || loading) return;
+    const t = setTimeout(() => void saveCopy(data), 1500);
+    return () => clearTimeout(t);
+  }, [data, loading]);
+
+  // Connection back: send what's waiting
+  useEffect(() => {
+    if (mode !== 'cloud') return;
+    const on = () => void flush().then((ok) => { if (ok) setOffline(null); });
+    window.addEventListener('online', on);
+    const t = setInterval(() => { if (navigator.onLine) on(); }, 60_000);
+    return () => { window.removeEventListener('online', on); clearInterval(t); };
+  }, [flush]);
 
   const say = useCallback((text: string, opts: { undo?: boolean; error?: boolean } = {}) => {
     setToast({ id: Date.now(), text, ...opts });
@@ -126,24 +189,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const states = changes.map((c) => ({ table: c.table, id: rowId(c), row: forward ? c.after : c.before }));
     const old = changes.map((c) => ({ table: c.table, id: rowId(c), row: forward ? c.before : c.after }));
     setData((d) => applyStates(d, states));
+    writesSinceLoad.current++;
+    const ups = new Map<TableName, Row[]>();
+    const dels = new Map<TableName, string[]>();
+    for (const s of states) {
+      if (s.row) ups.set(s.table, [...(ups.get(s.table) ?? []), s.row]);
+      else dels.set(s.table, [...(dels.get(s.table) ?? []), s.id]);
+    }
+    // Parents before children on create; children before parents on delete
+    const order: TableName[] = ['bk_authors', 'bk_series', 'bk_tags', 'bk_lists', 'bk_fields', 'bk_books', 'bk_book_authors', 'bk_book_tags', 'bk_list_items', 'bk_settings', 'bk_cache', 'bk_reading_state', 'bk_annotations'];
+    const pending: Pending = {
+      at: now(),
+      ups: order.filter((t) => ups.has(t)).map((t) => [t, ups.get(t)!]),
+      dels: [...order].reverse().filter((t) => dels.has(t)).map((t) => [t, dels.get(t)!]),
+    };
+    const queue = async () => {
+      await serial(() => addToOutbox(pending));
+      const waiting = (await outbox()).length;
+      if (!offlineRef.current) setToast({ id: Date.now(), text: 'Offline: your changes are saved on this device and will sync when you’re back online' });
+      setOffline((o) => ({ since: o?.since ?? now(), waiting }));
+      return true;
+    };
+    // Changes already waiting go first, so this one waits its turn behind them
+    if (mode === 'cloud' && (await outbox()).length) { await queue(); void flush().then((ok) => { if (ok) setOffline(null); }); return true; }
     try {
-      const ups = new Map<TableName, Row[]>();
-      const dels = new Map<TableName, string[]>();
-      for (const s of states) {
-        if (s.row) ups.set(s.table, [...(ups.get(s.table) ?? []), s.row]);
-        else dels.set(s.table, [...(dels.get(s.table) ?? []), s.id]);
-      }
-      // Parents before children on create; children before parents on delete
-      const order: TableName[] = ['bk_authors', 'bk_series', 'bk_tags', 'bk_lists', 'bk_fields', 'bk_books', 'bk_book_authors', 'bk_book_tags', 'bk_list_items', 'bk_settings', 'bk_cache', 'bk_reading_state', 'bk_annotations'];
-      for (const t of order) if (ups.has(t)) await adapter.upsert(t, ups.get(t)! as never[]);
-      for (const t of [...order].reverse()) if (dels.has(t)) await adapter.remove(t, dels.get(t)!);
+      for (const [t, rows] of pending.ups) await adapter.upsert(t, rows as never[]);
+      for (const [t, ids] of pending.dels) await adapter.remove(t, ids);
       return true;
     } catch (e) {
+      if (mode === 'cloud' && isOffline(e)) return queue();
       setData((d) => applyStates(d, old));
       say(`Couldn't save: ${(e as Error).message}`, { error: true });
       return false;
     }
-  }, [say]);
+  }, [say, flush]);
 
   const commit = useCallback(async (label: string, changes: Change[], opts: { quiet?: boolean; noUndo?: boolean } = {}) => {
     const real = changes.filter((c) => JSON.stringify(c.before) !== JSON.stringify(c.after));
@@ -199,7 +278,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value: Store = {
     data, ix, loading, error, commit, undo, redo,
     canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0,
-    setting, saveSetting, toast, say,
+    setting, saveSetting, toast, say, offline,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

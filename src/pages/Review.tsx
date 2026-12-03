@@ -149,11 +149,11 @@ export function Review() {
   const shown = tab === 'fixes' ? fixes : tab === 'matches' ? matches : tab === 'years' ? years : [];
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <h1 style={{ margin: 0 }}>To check</h1>
+      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <h1 style={{ margin: 0, whiteSpace: 'nowrap' }}>To check</h1>
         <span className="faint">{plural(items.length + changes.length, 'item')}</span>
         <span className="spacer" />
-        <div className="seg" role="tablist">
+        <div className="seg seg-scroll" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'fixes'} className={`btn${tab === 'fixes' ? ' on' : ''}`} onClick={() => setTab('fixes')}>Spelling fixes {fixes.length}</button>
           <button type="button" role="tab" aria-selected={tab === 'matches'} className={`btn${tab === 'matches' ? ' on' : ''}`} onClick={() => setTab('matches')}>Unsure matches {matches.length}</button>
           <button type="button" role="tab" aria-selected={tab === 'years'} className={`btn${tab === 'years' ? ' on' : ''}`} onClick={() => setTab('years')}>Years to check {years.length}</button>

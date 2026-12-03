@@ -136,7 +136,7 @@ function ListsField({ b }: { b: Book }) {
   );
 }
 
-export function DetailsBody({ b }: { b: Book }) {
+export function DetailsBody({ b, onPage }: { b: Book; onPage?: boolean }) {
   const { data } = useStore();
   const ops = useOps();
   const [lookup, setLookup] = useState(false);
@@ -146,8 +146,8 @@ export function DetailsBody({ b }: { b: Book }) {
   return (
     <>
       <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
-        <Cover book={b} w={74} h={111} fontSize={11} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {!onPage && <Cover book={b} w={74} h={111} fontSize={11} />}
+        <div style={onPage ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 } : { display: 'flex', flexDirection: 'column', gap: 4 }}>
           <button type="button" className="btn" onClick={() => setLookup(true)}>Look up online</button>
           <button type="button" className="btn" onClick={() => setCoverPick(true)}>Change cover</button>
           <EpubControls b={b} />

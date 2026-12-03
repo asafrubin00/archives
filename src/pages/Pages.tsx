@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { EpubControls } from '../components/Epub';
 import { byPosition, download, toMarkdown } from '../lib/notes';
 import { compare } from '../vendor/foliate/epubcfi.js';
 import { NoteRow } from './Notes';
@@ -30,7 +29,6 @@ export function BookPage() {
           {b.subtitle && <div className="muted">{b.subtitle}</div>}
           <div style={{ marginTop: 4 }}>{authors.map((a, i) => <span key={a.id}>{i > 0 && ', '}<Link className="alink" to={`/author/${a.id}`}>{a.name}</Link></span>)}{b.pub_year !== null && <span className="muted"> · {yearLabel(b.pub_year, b.pub_year_approx)}</span>}</div>
           <div className="row" style={{ marginTop: 6, gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR[b.status] }} />{STATUS_LABEL[b.status]}</div>
-          {b.epub_key && <div className="row" style={{ marginTop: 8 }}><EpubControls b={b} compact /></div>}
         </div>
       </div>
       {series && (
@@ -43,7 +41,7 @@ export function BookPage() {
         </div>
       )}
       <BookNotes bookId={b.id} title={b.title} />
-      <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><DetailsBody b={b} /></div>
+      <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><DetailsBody b={b} onPage /></div>
     </div>
   );
 }
