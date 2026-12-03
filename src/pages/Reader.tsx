@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { applyBookPatch } from '../lib/books';
 import { getEpub } from '../lib/files';
 import { useStore, type Change } from '../lib/store';
@@ -7,6 +7,8 @@ import type { Annotation, Book, ReadingState } from '../lib/types';
 import { now, today, uid } from '../lib/util';
 import { Icon } from '../components/ui';
 import { compare, collapse } from '../vendor/foliate/epubcfi.js';
+import { Overlayer } from '../vendor/foliate/overlayer.js';
+import { byPosition, colourHex, COLOURS, QUOTE_HEX, type Colour } from '../lib/notes';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type FView = HTMLElement & Record<string, any>;
@@ -93,7 +95,16 @@ export function Reader() {
   const [loc, setLoc] = useState<Loc | null>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [chrome, setChrome] = useState(true);
-  const [drawer, setDrawer] = useState<null | 'contents' | 'bookmarks' | 'search'>(null);
+  const [drawer, setDrawer] = useState<null | Tab>(null);
+  const [params] = useSearchParams();
+  const at = params.get('at');
+  // Selection bar (new highlight), bar for a tapped highlight, note editor, pin label prompt
+  const [sel, setSel] = useState<Sel | null>(null);
+  const [active, setActive] = useState<{ a: Annotation; x: number; top: number; bottom: number } | null>(null);
+  const [noteEdit, setNoteEdit] = useState<{ a?: Annotation; draft?: Partial<Annotation>; value: string } | null>(null);
+  const [pinAsk, setPinAsk] = useState<string | null>(null);
+  const popRef = useRef({ sel: false, active: false, annoTapAt: 0 });
+  popRef.current.sel = !!sel; popRef.current.active = !!active;
   const [aa, setAa] = useState(false);
   const [style, setStyle, shareStyle, styleShared] = useReaderStyle();
 
@@ -205,7 +216,24 @@ export function Reader() {
         await view.open(blob);
         if (cancelled) return;
         view.addEventListener('relocate', (e: Event) => onRelocate((e as CustomEvent).detail));
-        view.addEventListener('load', (e: Event) => wireDoc((e as CustomEvent).detail.doc));
+        view.addEventListener('load', (e: Event) => wireDoc((e as CustomEvent).detail.doc, (e as CustomEvent).detail.index));
+        view.addEventListener('create-overlay', () => { for (const a of drawnRef.current.values()) void view!.addAnnotation({ value: a.cfi_range }); });
+        view.addEventListener('draw-annotation', (e: Event) => {
+          const { draw, annotation } = (e as CustomEvent).detail;
+          const a = [...drawnRef.current.values()].find((x) => x.cfi_range === annotation.value);
+          if (!a) return;
+          if (a.kind === 'quote') draw(Overlayer.underline, { color: QUOTE_HEX, width: 2 });
+          else draw(Overlayer.highlight, { color: colourHex(a.color) });
+        });
+        view.addEventListener('show-annotation', (e: Event) => {
+          const { value, range } = (e as CustomEvent).detail;
+          const a = [...drawnRef.current.values()].find((x) => x.cfi_range === value);
+          if (!a) return;
+          popRef.current.annoTapAt = Date.now();
+          const box = rangeBox(range);
+          setSel(null);
+          setActive({ a, ...box });
+        });
         view.addEventListener('link', (e: Event) => { e.preventDefault(); void jumpTo((e as CustomEvent).detail.href); });
         view.addEventListener('external-link', (e: Event) => { e.preventDefault(); window.open((e as CustomEvent).detail.a.href, '_blank', 'noopener'); });
         setToc(view.book.toc ?? []);
@@ -213,6 +241,7 @@ export function Reader() {
         settleUntil.current = Date.now() + 700;
         await view.init({ lastLocation: stateRef.current?.cfi ?? null, showTextStart: true });
         setPhase('ready');
+        if (atRef.current) void jumpTo(atRef.current);
         window.setTimeout(() => setChrome(false), 1600);
       } catch (e) {
         if (!cancelled) { setPhase('error'); setMsg((e as Error).message); }
@@ -221,6 +250,7 @@ export function Reader() {
     return () => { cancelled = true; view?.close?.(); view?.remove(); viewRef.current = null; };
   }, [bookId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const atRef = useRef(at);
   const styleRef = useRef(style);
   styleRef.current = style;
   useEffect(() => { if (viewRef.current?.renderer) applyStyle(viewRef.current, style); }, [style]);
@@ -241,13 +271,35 @@ export function Reader() {
   tapRef.current = tap;
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
 
-  function wireDoc(doc: Document) {
+  function wireDoc(doc: Document, index: number) {
     doc.addEventListener('click', (e) => {
       if ((e.target as Element).closest?.('a[href]')) return;
       if (doc.getSelection()?.toString()) return;
       const frame = doc.defaultView?.frameElement as HTMLElement | null;
       const left = frame?.getBoundingClientRect().left ?? 0;
-      tapRef.current(left + e.clientX);
+      const x = left + e.clientX;
+      // Let a tap on a highlight open its bar instead of turning the page; any tap closes an open bar
+      window.setTimeout(() => {
+        const p = popRef.current;
+        if (Date.now() - p.annoTapAt < 120) return;
+        if (p.sel || p.active) { setSel(null); setActive(null); return; }
+        tapRef.current(x);
+      }, 0);
+    });
+    let t = 0;
+    doc.addEventListener('selectionchange', () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        const s = doc.getSelection();
+        const text = s?.toString().replace(/\s+/g, ' ').trim() ?? '';
+        if (!s || s.isCollapsed || !text || !s.rangeCount) { setSel(null); return; }
+        const range = s.getRangeAt(0);
+        let cfi = '';
+        try { cfi = viewRef.current?.getCFI(index, range) ?? ''; } catch { return; }
+        if (!cfi) return;
+        setActive(null);
+        setSel({ cfi, text, doc, ...rangeBox(range) });
+      }, 280);
     });
     doc.addEventListener('keydown', (e) => keyRef.current(e));
   }
@@ -264,6 +316,52 @@ export function Reader() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
+
+  // ---- Highlights, quotes, notes, pins ----
+  const annos = useMemo(() => ix.annotationsByBook.get(book?.id ?? '') ?? [], [ix, book?.id]);
+  const marks = useMemo(() => annos.filter((a) => (a.kind === 'highlight' || a.kind === 'quote' || a.kind === 'note') && a.cfi_range).sort(byPosition(compare)), [annos]);
+  const pins = useMemo(() => annos.filter((a) => a.kind === 'pin').sort(byPosition(compare)), [annos]);
+  const drawnRef = useRef(new Map<string, Annotation>());
+  // Keep what's drawn on the page in step with the saved highlights (added, recoloured, deleted, undone)
+  useEffect(() => {
+    const v = viewRef.current;
+    const next = new Map(marks.filter((a) => a.text).map((a) => [a.id, a]));
+    const prev = drawnRef.current;
+    drawnRef.current = next;
+    if (!v || phase !== 'ready') return;
+    for (const [id, a] of prev) if (!next.has(id) || next.get(id)!.cfi_range !== a.cfi_range) void v.deleteAnnotation({ value: a.cfi_range });
+    for (const [id, a] of next) { const o = prev.get(id); if (!o || o.color !== a.color || o.kind !== a.kind || o.cfi_range !== a.cfi_range) void v.addAnnotation({ value: a.cfi_range }); }
+  }, [marks, phase]);
+
+  const place = () => ({ chapter_label: lastLoc.current?.chapter || null, page_label: lastLoc.current?.pageLabel ?? null });
+  const create = (p: Partial<Annotation>, label: string, quiet = true) => {
+    if (!book) return;
+    const t = now();
+    const row: Annotation = { id: uid(), book_id: book.id, kind: 'highlight', cfi_range: null, text: null, note: null, color: null, pin_label: null, ...place(), ...p, created_at: t, updated_at: t } as Annotation;
+    void commit(label, [{ table: 'bk_annotations', before: null, after: row }], { quiet });
+  };
+  const patch = (a: Annotation, p: Partial<Annotation>, label: string) =>
+    void commit(label, [{ table: 'bk_annotations', before: a, after: { ...a, ...p, updated_at: now() } }], { quiet: true });
+  const remove = (a: Annotation, label: string) => void commit(label, [{ table: 'bk_annotations', before: a, after: null }]);
+  const clearSel = () => { sel?.doc.getSelection()?.removeAllRanges(); setSel(null); };
+  const fromSel = (kind: 'highlight' | 'quote', color: Colour | null) => {
+    if (!sel) return;
+    create({ kind, cfi_range: sel.cfi, text: sel.text, color: kind === 'quote' ? null : color }, kind === 'quote' ? 'Quote saved' : 'Highlighted');
+    clearSel();
+  };
+  const saveNote = () => {
+    if (!noteEdit) return;
+    const value = noteEdit.value.trim() || null;
+    if (noteEdit.a) patch(noteEdit.a, { note: value }, 'Note saved');
+    else if (noteEdit.draft && (value || noteEdit.draft.text)) create({ ...noteEdit.draft, note: value }, 'Note saved');
+    setNoteEdit(null);
+  };
+  const herePin = loc ? pins.find((m) => m.cfi_range && inRange(m.cfi_range, loc.cfi)) : undefined;
+  const savePin = () => {
+    if (!loc || pinAsk == null) return;
+    create({ kind: 'pin', cfi_range: collapse(loc.cfi), text: loc.snippet || null, pin_label: pinAsk.trim() || loc.chapter || `Page ${loc.pageLabel}` }, 'Page pinned', false);
+    setPinAsk(null);
+  };
 
   // ---- Bookmarks ----
   const bookmarks = useMemo(() => (ix.annotationsByBook.get(book?.id ?? '') ?? []).filter((a) => a.kind === 'bookmark')
@@ -293,6 +391,8 @@ export function Reader() {
         <button type="button" className={`rbtn${hereMark ? ' on' : ''}`} onClick={toggleBookmark} aria-label={hereMark ? 'Remove bookmark' : 'Bookmark this page'} aria-pressed={!!hereMark}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill={hereMark ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M6 3h12v18l-6-4-6 4z" /></svg>
         </button>
+        <button type="button" className={`rbtn${herePin ? ' on' : ''}`} aria-label={herePin ? `Pinned: ${herePin.pin_label}` : 'Pin this page'} aria-pressed={!!herePin}
+          onClick={() => (herePin ? setDrawer('pins') : setPinAsk(loc?.chapter ?? ''))}><Icon name="pin" size={16} /></button>
         <button type="button" className={`rbtn${aa ? ' on' : ''}`} onClick={() => setAa(!aa)} aria-label="Text and layout"><span style={{ fontFamily: 'var(--serif)', fontWeight: 700, fontSize: 15 }}>Aa</span></button>
       </header>
 
@@ -325,9 +425,62 @@ export function Reader() {
         </div>
       )}
 
+      {sel && (
+        <PopBar box={sel}>
+          {(Object.keys(COLOURS) as Colour[]).map((c) => <button key={c} type="button" className="dotbtn" style={{ background: COLOURS[c].hex }} aria-label={`Highlight ${COLOURS[c].label}`} onClick={() => fromSel('highlight', c)} />)}
+          <span className="popsep" />
+          <button type="button" className="popbtn" onClick={() => fromSel('quote', null)}>Quote</button>
+          <button type="button" className="popbtn" onClick={() => { setNoteEdit({ draft: { kind: 'highlight', cfi_range: sel.cfi, text: sel.text, color: 'yellow' }, value: '' }); clearSel(); }}>Note</button>
+          <button type="button" className="popbtn" aria-label="Copy" onClick={() => { void navigator.clipboard?.writeText(sel.text); clearSel(); }}><Icon name="copy" size={14} /></button>
+        </PopBar>
+      )}
+      {active && (
+        <PopBar box={active}>
+          {(Object.keys(COLOURS) as Colour[]).map((c) => (
+            <button key={c} type="button" className={`dotbtn${active.a.kind !== 'quote' && (active.a.color ?? 'yellow') === c ? ' on' : ''}`} style={{ background: COLOURS[c].hex }} aria-label={`Make it ${COLOURS[c].label}`}
+              onClick={() => { patch(active.a, { kind: active.a.kind === 'quote' ? 'highlight' : active.a.kind, color: c }, 'Colour changed'); setActive(null); }} />
+          ))}
+          <span className="popsep" />
+          <button type="button" className={`popbtn${active.a.kind === 'quote' ? ' on' : ''}`} onClick={() => { patch(active.a, active.a.kind === 'quote' ? { kind: 'highlight', color: 'yellow' } : { kind: 'quote', color: null }, active.a.kind === 'quote' ? 'Now a highlight' : 'Now a quote'); setActive(null); }}>Quote</button>
+          <button type="button" className="popbtn" onClick={() => { setNoteEdit({ a: active.a, value: active.a.note ?? '' }); setActive(null); }}>{active.a.note ? 'Edit note' : 'Note'}</button>
+          <button type="button" className="popbtn" aria-label="Copy" onClick={() => { void navigator.clipboard?.writeText(active.a.text ?? ''); setActive(null); }}><Icon name="copy" size={14} /></button>
+          <button type="button" className="popbtn" aria-label="Delete" onClick={() => { remove(active.a, active.a.kind === 'quote' ? 'Quote deleted' : 'Highlight deleted'); setActive(null); }}><Icon name="trash" size={14} /></button>
+        </PopBar>
+      )}
+      {noteEdit && (
+        <>
+          <div className="reader-scrim" onClick={() => setNoteEdit(null)} />
+          <div className="reader-note" role="dialog" aria-label="Note">
+            {(noteEdit.a?.text ?? noteEdit.draft?.text) ? <blockquote>{noteEdit.a?.text ?? noteEdit.draft?.text}</blockquote>
+              : <div className="faint" style={{ fontSize: 11 }}>Note on {lastLoc.current?.chapter ? `${lastLoc.current.chapter}, ` : ''}p. {lastLoc.current?.pageLabel}</div>}
+            <textarea className="input" autoFocus rows={5} placeholder="Your note…" value={noteEdit.value} onChange={(e) => setNoteEdit({ ...noteEdit, value: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveNote(); }} />
+            <div className="row">
+              {noteEdit.a?.kind === 'note' && <button type="button" className="btn ghost" onClick={() => { remove(noteEdit.a!, 'Note deleted'); setNoteEdit(null); }}>Delete</button>}
+              <span className="spacer" />
+              <button type="button" className="btn ghost" onClick={() => setNoteEdit(null)}>Cancel</button>
+              <button type="button" className="btn primary" onClick={saveNote}>Save</button>
+            </div>
+          </div>
+        </>
+      )}
+      {pinAsk != null && (
+        <>
+          <div className="reader-scrim" onClick={() => setPinAsk(null)} />
+          <form className="reader-note" onSubmit={(e) => { e.preventDefault(); savePin(); }} aria-label="Pin this page">
+            <b style={{ fontSize: 13 }}>Pin this page</b>
+            <span className="faint" style={{ fontSize: 11.5, marginTop: -4 }}>For pages you keep going back to: a map, family tree, glossary. Pins sit in their own tab in Contents.</span>
+            <input className="input" autoFocus placeholder="Label, e.g. Map of Mid-World" value={pinAsk} onChange={(e) => setPinAsk(e.target.value)} />
+            <div className="row"><span className="spacer" /><button type="button" className="btn ghost" onClick={() => setPinAsk(null)}>Cancel</button><button type="submit" className="btn primary">Pin</button></div>
+          </form>
+        </>
+      )}
+
       {drawer && (
-        <Drawer tab={drawer} setTab={setDrawer} toc={toc} loc={loc} view={viewRef.current} bookmarks={bookmarks}
-          onJump={(t) => void jumpTo(t)} onDelete={(m) => void commit('Bookmark removed', [{ table: 'bk_annotations', before: m, after: null }])} />
+        <Drawer tab={drawer} setTab={setDrawer} toc={toc} loc={loc} view={viewRef.current} bookmarks={bookmarks} marks={marks} pins={pins}
+          onJump={(t) => void jumpTo(t)} onDelete={(m) => remove(m, m.kind === 'bookmark' ? 'Bookmark removed' : m.kind === 'pin' ? 'Pin removed' : 'Deleted')}
+          onEditNote={(a) => setNoteEdit({ a, value: a.note ?? '' })}
+          onPageNote={() => { if (lastLoc.current) { setNoteEdit({ draft: { kind: 'note', cfi_range: collapse(lastLoc.current.cfi), text: null }, value: '' }); setDrawer(null); } }} />
       )}
       {aa && <AaPanel style={style} set={setStyle} share={shareStyle} shared={styleShared} onClose={() => setAa(false)} />}
     </div>
@@ -344,12 +497,17 @@ function applyStyle(view: FView, s: ReaderStyle) {
   r.setAttribute('max-column-count', '2');
   if (s.turn === 'slide') r.setAttribute('animated', ''); else r.removeAttribute('animated');
   r.setStyles?.(bookCSS(s));
+  // Highlights read like marker pen on paper; a touch stronger on dark pages so the colours stay distinct
+  const light = s.theme === 'paper' || s.theme === 'sepia';
+  view.style.setProperty('--overlayer-highlight-opacity', light ? '.38' : '.42');
+  view.style.setProperty('--overlayer-highlight-blend-mode', light ? 'multiply' : 'screen');
 }
 
 // ---------- Contents / Bookmarks / Search ----------
-function Drawer({ tab, setTab, toc, loc, view, bookmarks, onJump, onDelete }: {
-  tab: 'contents' | 'bookmarks' | 'search'; setTab(t: null | 'contents' | 'bookmarks' | 'search'): void; toc: TocItem[]; loc: Loc | null;
-  view: FView | null; bookmarks: Annotation[]; onJump(target: string): void; onDelete(a: Annotation): void;
+function Drawer({ tab, setTab, toc, loc, view, bookmarks, marks, pins, onJump, onDelete, onEditNote, onPageNote }: {
+  tab: Tab; setTab(t: null | Tab): void; toc: TocItem[]; loc: Loc | null;
+  view: FView | null; bookmarks: Annotation[]; marks: Annotation[]; pins: Annotation[]; onJump(target: string): void; onDelete(a: Annotation): void;
+  onEditNote(a: Annotation): void; onPageNote(): void;
 }) {
   // Page numbers for contents entries: where each entry's section starts, in the same pages the footer counts
   const pageOf = useMemo(() => {
@@ -365,13 +523,16 @@ function Drawer({ tab, setTab, toc, loc, view, bookmarks, onJump, onDelete }: {
   return (
     <>
       <div className="reader-scrim" onClick={() => setTab(null)} />
-      <aside className="reader-drawer" aria-label="Contents and bookmarks">
+      <aside className="reader-drawer" aria-label="Contents, bookmarks, notes and pins">
         <div className="seg" role="tablist" style={{ margin: '10px 10px 6px' }}>
-          {(['contents', 'bookmarks', 'search'] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} className={`btn${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
-              {t === 'contents' ? 'Contents' : t === 'bookmarks' ? `Bookmarks${bookmarks.length ? ` ${bookmarks.length}` : ''}` : 'Search'}
-            </button>
-          ))}
+          {(['contents', 'bookmarks', 'notes', 'pins', 'search'] as const).map((t) => {
+            const n = t === 'bookmarks' ? bookmarks.length : t === 'notes' ? marks.length : t === 'pins' ? pins.length : 0;
+            return (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={`btn${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+                {t === 'contents' ? 'Contents' : t === 'bookmarks' ? 'Marks' : t === 'notes' ? 'Notes' : t === 'pins' ? 'Pins' : <Icon name="search" size={13} />}{n ? <span className="tabn">{n}</span> : null}
+              </button>
+            );
+          })}
         </div>
         <div className="reader-drawer-body">
           {tab === 'contents' && (toc.length ? <TocTree items={toc} depth={0} current={loc?.tocHref ?? null} pageOf={pageOf} onJump={onJump} /> : <div className="faint" style={{ padding: 12 }}>This book has no contents list.</div>)}
@@ -385,6 +546,33 @@ function Drawer({ tab, setTab, toc, loc, view, bookmarks, onJump, onDelete }: {
               <button type="button" className="rbtn small" aria-label="Remove bookmark" onClick={() => onDelete(m)}><Icon name="x" size={12} /></button>
             </div>
           )) : <div className="faint" style={{ padding: 12 }}>No bookmarks yet. Tap the ribbon at the top to mark a page.</div>)}
+          {tab === 'notes' && (
+            <>
+              <button type="button" className="btn" style={{ margin: '2px 8px 6px' }} onClick={onPageNote}><Icon name="plus" size={12} />Note on this page</button>
+              {marks.length ? marks.map((a) => (
+                <div key={a.id} className="toc-row mark-row">
+                  <span className="stripe" style={{ background: a.kind === 'quote' ? QUOTE_HEX : a.kind === 'note' ? 'var(--faint)' : colourHex(a.color) }} />
+                  <button type="button" onClick={() => a.cfi_range && onJump(a.cfi_range)}>
+                    {a.text ? <span className="snip quote">{a.kind === 'quote' && '“'}{a.text}{a.kind === 'quote' && '”'}</span> : <span style={{ fontWeight: 600, fontSize: 12 }}>Page note</span>}
+                    {a.note && <span className="snip" style={{ fontStyle: 'italic' }}>{a.note}</span>}
+                    <span className="faint" style={{ fontSize: 10.5 }}>{[a.chapter_label, a.page_label && `p. ${a.page_label}`].filter(Boolean).join(' · ')}</span>
+                  </button>
+                  <button type="button" className="rbtn small" aria-label="Edit note" onClick={() => onEditNote(a)}><Icon name="note" size={12} /></button>
+                  <button type="button" className="rbtn small" aria-label="Delete" onClick={() => onDelete(a)}><Icon name="x" size={12} /></button>
+                </div>
+              )) : <div className="faint" style={{ padding: 12 }}>Select some text to highlight it, save it as a quote or add a note.</div>}
+            </>
+          )}
+          {tab === 'pins' && (pins.length ? pins.map((m) => (
+            <div key={m.id} className="toc-row mark-row">
+              <span className="stripe" style={{ background: 'var(--accent)' }} />
+              <button type="button" onClick={() => m.cfi_range && onJump(m.cfi_range)}>
+                <span className="clip" style={{ display: 'block', fontWeight: 600 }}>{m.pin_label || 'Pinned page'}</span>
+                <span className="faint" style={{ fontSize: 10.5 }}>{[m.chapter_label, m.page_label && `p. ${m.page_label}`].filter(Boolean).join(' · ')}</span>
+              </button>
+              <button type="button" className="rbtn small" aria-label="Remove pin" onClick={() => onDelete(m)}><Icon name="x" size={12} /></button>
+            </div>
+          )) : <div className="faint" style={{ padding: 12 }}>No pinned pages. Use the pin at the top to keep a map, family tree or glossary one tap away.</div>)}
           {tab === 'search' && <SearchPane view={view} onJump={onJump} />}
         </div>
       </aside>
@@ -518,5 +706,29 @@ function AaPanel({ style: s, set, share, shared, onClose }: { style: ReaderStyle
         </div>
       </div>
     </>
+  );
+}
+
+type Tab = 'contents' | 'bookmarks' | 'notes' | 'pins' | 'search';
+interface Sel { cfi: string; text: string; doc: Document; x: number; top: number; bottom: number }
+
+/** Where a range inside a book page sits on screen. */
+function rangeBox(range: Range) {
+  const frame = range.startContainer.ownerDocument?.defaultView?.frameElement as HTMLElement | null;
+  const f = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+  const first = rects[0] ?? range.getBoundingClientRect(), last = rects[rects.length - 1] ?? first;
+  return { x: f.left + (first.left + first.right) / 2, top: f.top + first.top, bottom: f.top + last.bottom };
+}
+
+/** Small floating bar under (or above) a selection or highlight. Below by default, so it doesn't fight iOS's own menu. */
+function PopBar({ box, children }: { box: { x: number; top: number; bottom: number }; children: React.ReactNode }) {
+  const below = box.bottom + 64 < window.innerHeight;
+  const x = Math.min(window.innerWidth - 150, Math.max(150, box.x));
+  return (
+    <div className="popbar" role="toolbar" style={{ left: x, top: below ? box.bottom + 10 : undefined, bottom: below ? undefined : window.innerHeight - box.top + 10 }}
+      onMouseDown={(e) => e.preventDefault()}>
+      {children}
+    </div>
   );
 }

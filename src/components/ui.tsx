@@ -25,6 +25,8 @@ const P: Record<string, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
   chevL: 'M15 5l-7 7 7 7',
+  pin: 'M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 1 1 13 0c0 5.2-6.5 11-6.5 11zM12 10.2h.01',
+  copy: 'M9 9h11v11H9zM5 15V4h11',
   toc: 'M4 6h16M4 12h10M4 18h13',
   bookmark: 'M6 3h12v18l-6-4-6 4z',
   type: 'M4 7V5h16v2M12 5v14M9 19h6',

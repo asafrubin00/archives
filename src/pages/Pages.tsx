@@ -1,4 +1,8 @@
+import { useState } from 'react';
 import { EpubControls } from '../components/Epub';
+import { byPosition, download, toMarkdown } from '../lib/notes';
+import { compare } from '../vendor/foliate/epubcfi.js';
+import { NoteRow } from './Notes';
 import { Link, useParams } from 'react-router-dom';
 import { DetailsBody } from '../components/Details';
 import { Cover } from '../components/ui';
@@ -38,8 +42,30 @@ export function BookPage() {
           {next ? <Link className="alink" to={`/book/${next.id}`}>{next.title} →</Link> : <span className="faint">Last in series</span>}
         </div>
       )}
+      <BookNotes bookId={b.id} title={b.title} />
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><DetailsBody b={b} /></div>
     </div>
+  );
+}
+
+/** This book's highlights, quotes, notes and pins, in reading order. */
+function BookNotes({ bookId, title }: { bookId: string; title: string }) {
+  const { ix } = useStore();
+  const [open, setOpen] = useState(false);
+  const xs = (ix.annotationsByBook.get(bookId) ?? []).filter((a) => a.kind !== 'bookmark').sort(byPosition(compare));
+  if (!xs.length) return null;
+  const shown = open ? xs : xs.slice(0, 5);
+  return (
+    <section className="panel" style={{ marginBottom: 10, padding: '8px 10px' }}>
+      <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+        <b>Notes &amp; highlights</b><span className="faint" style={{ fontSize: 12 }}>{xs.length}</span>
+        <span className="spacer" />
+        <button type="button" className="btn ghost tiny" onClick={() => download(`${title} notes.md`, toMarkdown(xs, ix))}>Export .md</button>
+        <Link className="btn ghost tiny" to="/notes">All notes</Link>
+      </div>
+      {shown.map((a) => <NoteRow key={a.id} a={a} />)}
+      {xs.length > 5 && <button type="button" className="btn ghost tiny" style={{ marginTop: 4 }} onClick={() => setOpen(!open)}>{open ? 'Show fewer' : `Show all ${xs.length}`}</button>}
+    </section>
   );
 }
 

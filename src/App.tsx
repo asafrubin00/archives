@@ -7,7 +7,8 @@ import { useOps } from './lib/ops';
 import { StoreProvider, useStore } from './lib/store';
 import { LibraryPage } from './pages/LibraryPage';
 import { Authors } from './pages/Authors';
-import { BookPage, Placeholder, ReadingNow } from './pages/Pages';
+import { BookPage, ReadingNow } from './pages/Pages';
+import { Notes } from './pages/Notes';
 import { Review } from './pages/Review';
 
 const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
@@ -52,7 +53,7 @@ function Routed() {
         <Route path="/authors" element={<Authors />} />
         <Route path="/author/:id" element={<LibraryPage scope="author" />} />
         <Route path="/series/:id" element={<LibraryPage scope="series" />} />
-        <Route path="/notes" element={<Placeholder title="Notes" stage={5} />} />
+        <Route path="/notes" element={<Notes />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/review" element={<Review />} />
         <Route path="*" element={<div className="empty">That page doesn’t exist. <Link to="/" className="alink">Go home</Link></div>} />
