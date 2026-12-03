@@ -153,9 +153,10 @@ export function yearNeedsReview(b: Book): boolean {
 
 export interface FirstAppeared { qid: string; label: string; year: number; date: string | null; approx: boolean; basis: 'published' | 'written'; links: number; strong: boolean }
 
-/** "+1936-02-01T00:00:00Z" → year 1936, date by precision (11 = day, 10 = month, 9 = year, 8 = decade, 7 = century). "-0800-…" → 800 BC. */
+/** "1936-02-01T00:00:00Z" (or "+1936-…") → year 1936, date by precision (11 = day, 10 = month, 9 = year, 8 = decade, 7 = century). "-0800-…" → 800 BC. */
 export function parseWDTime(time: string, prec: number): { year: number; date: string | null; approx: boolean } | null {
-  const m = /^([+-])(\d+)-(\d{2})-(\d{2})/.exec(time);
+  // The query service writes AD dates without a sign ("1936-01-01T00:00:00Z") and BC ones with "-"
+  const m = /^([+-]?)(\d+)-(\d{2})-(\d{2})/.exec(time);
   if (!m) return null;
   const year = (m[1] === '-' ? -1 : 1) * Number(m[2]);
   if (!year) return null;
@@ -180,13 +181,15 @@ export function pickFirstAppeared(ours: { title: string; authors: string[] }, it
     if (titleScore(ours.title, w.label) < 1) continue;
     const as = ours.authors.length ? authorScore(ours.authors, w.authors) : 0.6;
     if (ours.authors.length && as < 0.8) continue;
-    if (!w.pubs.length && !w.incs.length) continue;
+    // Dates Wikidata marks as "unknown value", or year 0, don't parse — an item needs at least one real date
+    if (!earliest(w.pubs) && !earliest(w.incs)) continue;
     if (!best || as > best.as || (as === best.as && w.links > best.w.links)) best = { w, as };
   }
   if (!best) return null;
   const pub = earliest(best.w.pubs);
   const inc = earliest(best.w.incs);
-  const use = pub ?? inc!;
+  const use = pub ?? inc;
+  if (!use) return null;
   const basis = pub ? 'published' : 'written';
   return {
     qid: best.w.qid, label: best.w.label, year: use.year, date: use.date, approx: use.approx || basis === 'written', basis, links: best.w.links,

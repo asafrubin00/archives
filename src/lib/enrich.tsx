@@ -240,7 +240,12 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
           const b = ref.current.ix.books.get(todo[i].id);
           if (!b) continue;
           setState((s) => ({ ...s, current: b.title }));
-          const r = await processBook(b);
+          let r: 'applied' | 'review' | 'none';
+          try { r = await processBook(b); } catch (e) {
+            if (String((e as Error).message).includes('isn’t answering')) throw e;
+            console.warn('Lookup failed for', b.title, e);
+            continue;
+          }
           if (r === 'applied') applied++; else if (r === 'review') review++; else none++;
           setState((s) => ({ ...s, done: i + 1, applied, review, none }));
         }
@@ -253,7 +258,11 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
             const b = ref.current.ix.books.get(books[i].id);
             if (!b) continue;
             setState((s) => ({ ...s, current: b.title }));
-            await checkYear(b);
+            try { await checkYear(b); } catch (e) {
+              // Skip a book that trips up (bad data, a timeout) rather than stopping the whole run; it's retried next time
+              if (String((e as Error).message).includes('isn’t answering')) throw e;
+              console.warn('Year check failed for', b.title, e);
+            }
             setState((s) => ({ ...s, done: i + 1 }));
           }
         }
