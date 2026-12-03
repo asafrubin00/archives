@@ -9,7 +9,7 @@ import { nameKey, sortTitle } from './util';
 
 const emptyIx = (): Indexes => ({
   books: new Map(), authors: new Map(), authorByKey: new Map(), authorsByBook: new Map(), booksByAuthor: new Map(),
-  tagsByBook: new Map(), booksByTag: new Map(), itemsByList: new Map(), listsByBook: new Map(), settings: new Map(),
+  tagsByBook: new Map(), booksByTag: new Map(), itemsByList: new Map(), listsByBook: new Map(), settings: new Map(), series: new Map(),
 });
 const none: Existing = { books: [], authors: [], bookAuthors: [], tags: [], bookTags: [] };
 

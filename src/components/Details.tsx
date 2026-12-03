@@ -57,6 +57,30 @@ function AuthorsField({ b }: { b: Book }) {
   );
 }
 
+function SeriesField({ b }: { b: Book }) {
+  const { ix } = useStore();
+  const ops = useOps();
+  const curName = b.series_id ? ix.series.get(b.series_id)?.name ?? '' : '';
+  const curIdx = b.series_index !== null ? String(b.series_index) : '';
+  const [name, setName] = useState(curName);
+  const [idx, setIdx] = useState(curIdx);
+  useEffect(() => { setName(curName); setIdx(curIdx); }, [curName, curIdx]);
+  const save = () => {
+    if (name.trim() === curName && idx.trim() === curIdx) return;
+    const n = idx.trim() ? Number(idx) : null;
+    void ops.setSeries(b.id, name, Number.isFinite(n as number) ? n : null);
+  };
+  return (
+    <div className="field-row" style={{ gridTemplateColumns: 'minmax(0, 1fr) 64px' }}>
+      <label className="field"><span className="label">Series</span>
+        <input className="input" list="all-series" value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); }} />
+        <datalist id="all-series">{[...ix.series.values()].map((x) => <option key={x.id} value={x.name} />)}</datalist>
+      </label>
+      <label className="field"><span className="label">No.</span><input className="input" value={idx} inputMode="decimal" onChange={(e) => setIdx(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); }} /></label>
+    </div>
+  );
+}
+
 function TagsField({ b }: { b: Book }) {
   const { data, ix } = useStore();
   const ops = useOps();
@@ -160,6 +184,7 @@ export function DetailsBody({ b }: { b: Book }) {
         <TextField b={b} col={colOf('date_started')} />
         <TextField b={b} col={colOf('date_completed')} />
       </div>
+      <SeriesField b={b} />
       <TagsField b={b} />
       <ListsField b={b} />
       <TextField b={b} col={colOf('recommended_by')} />

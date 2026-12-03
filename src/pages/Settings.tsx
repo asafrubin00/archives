@@ -88,7 +88,8 @@ export function Settings() {
 
 /** Settings → Fill in details: looks every book up on Open Library, in the background. */
 function FillIn() {
-  const { data } = useStore();
+  const { data, setting } = useStore();
+  const needsRepair = !setting('repair.series.v1', false);
   const en = useEnricher();
   const s = en.state;
   const looked = new Set(data.bk_cache.filter((r) => r.source === 'match').map((r) => r.id.slice(6)));
@@ -124,7 +125,7 @@ function FillIn() {
           ? <button type="button" className="btn" onClick={en.pause}>Pause</button>
           : (() => {
             const authorsLeft = data.bk_authors.some((a) => a.ol_author_id && !data.bk_cache.some((r) => r.id === `author:${a.id}`));
-            if (remaining === 0 && yearsLeft === 0 && !authorsLeft) return <span className="muted">Everything’s been looked up. New books get looked up when you press Start again.</span>;
+            if (remaining === 0 && yearsLeft === 0 && !authorsLeft && !needsRepair) return <span className="muted">Everything’s been looked up. New books get looked up when you press Start again.</span>;
             return <button type="button" className="btn primary" onClick={en.start}>{remaining < data.bk_books.length ? 'Carry on' : 'Start'}</button>;
           })()}
         {!s.running && (remaining > 0 || yearsLeft > 0) && <span className="faint" style={{ fontSize: 12 }}>About {mins} min: {remaining} books to look up, {yearsLeft} years to check (about one request a second).</span>}

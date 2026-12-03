@@ -99,3 +99,47 @@ describe('duplicate works', () => {
     expect(c[0].cover).toContain('/b/id/9-M.jpg');
   });
 });
+
+describe('series titles', () => {
+  it('"A Song of Fire and Ice: A Dance with Dragons" matches the book, not the box set', () => {
+    const ours = { title: 'A Song of Fire and Ice: A Dance with Dragons', authors: ['George R.R. Martin'] };
+    const v = judge(ours, rankCandidates([
+      doc({ key: '/works/BOX', title: 'A Song of Ice and Fire (A Game of Thrones / A Clash of Kings / A Storm of Swords / A Feast for Crows / A Dance with Dragons)', author_name: ['George R. R. Martin'], edition_count: 10 }),
+      doc({ key: '/works/DWD', title: 'A Dance with Dragons', author_name: ['George R. R. Martin'], edition_count: 90, first_publish_year: 2011 }),
+    ], ours));
+    expect(v.kind).toBe('apply');
+    if (v.kind === 'apply') { expect(v.cand.key).toBe('/works/DWD'); expect(v.series).toEqual({ series: 'A Song of Fire and Ice', name: 'A Dance with Dragons' }); }
+  });
+  it('"The Dark Tower: The Gunslinger" is The Gunslinger, not the seventh book', () => {
+    const ours = { title: 'The Dark Tower: The Gunslinger', authors: ['Stephen King'] };
+    const v = judge(ours, rankCandidates([
+      doc({ key: '/works/DT7', title: 'The Dark Tower', author_name: ['Stephen King'], edition_count: 60 }),
+      doc({ key: '/works/GUN', title: 'The Gunslinger', author_name: ['Stephen King'], edition_count: 80 }),
+    ], ours));
+    expect(v.kind === 'apply' && v.cand.key).toBe('/works/GUN');
+  });
+  it('a real subtitle is left alone when no book has that name', () => {
+    const ours = { title: 'Sapiens: A Brief History of Humankind', authors: ['Yuval Noah Harari'] };
+    const v = judge(ours, rankCandidates([doc({ key: '/works/S', title: 'Sapiens', author_name: ['Yuval Noah Harari'], edition_count: 70 })], ours));
+    expect(v.kind).toBe('apply');
+    if (v.kind === 'apply') { expect(v.cand.key).toBe('/works/S'); expect(v.series).toBeUndefined(); }
+  });
+});
+
+describe('author fixes', () => {
+  const t = 'Good to Great';
+  const fix = (ours: string, theirs: string[]) => {
+    const v = judge({ title: t, authors: [ours] }, rankCandidates([doc({ title: t, author_name: theirs })], { title: t, authors: [ours] }));
+    return v.kind === 'review' ? v.authorFix : undefined;
+  };
+  it('fixes a misspelt surname, keeping the rest of your name', () => {
+    expect(fix('Jim Colins', ['Collins, James C.', 'Jim Collins'])).toEqual({ from: 'Jim Colins', to: 'Jim Collins' });
+    expect(fix('Jim Colins', ['Collins, James C.'])).toEqual({ from: 'Jim Colins', to: 'Jim Collins' });
+  });
+  it('leaves fuller or differently written names alone', () => {
+    const apply = (ours: string, theirs: string[]) => judge({ title: t, authors: [ours] }, rankCandidates([doc({ title: t, author_name: theirs })], { title: t, authors: [ours] })).kind;
+    expect(apply('Victor Frankl', ['Viktor Emil Frankl'])).toBe('apply');
+    expect(apply('Dr. David R. Hawkins', ['David R. Hawkins'])).toBe('apply');
+    expect(apply('Dr. Stan Tatkin', ['Stan Tatkin'])).toBe('apply');
+  });
+});

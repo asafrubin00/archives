@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { yearLabel } from '../lib/dates';
 import { useEnricher } from '../lib/enrich';
-import { toCandidate, type Candidate, type FirstAppeared } from '../lib/match';
+import { splitSeries, titleScore, toCandidate, type Candidate, type FirstAppeared } from '../lib/match';
 import { coverUrl, getWork, searchAny, type OLDoc } from '../lib/openlibrary';
 import { useOps } from '../lib/ops';
 import { useStore } from '../lib/store';
@@ -31,6 +31,8 @@ export function LookupModal({ book, onClose }: { book: Book; onClose(): void }) 
   const en = useEnricher();
   const { ix } = useStore();
   const [cands, setCands] = useState<Candidate[] | null>(null);
+  const [q, setQ] = useState('');
+  const [searched, setSearched] = useState(false);
   const [err, setErr] = useState('');
   const [pick, setPick] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,10 @@ export function LookupModal({ book, onClose }: { book: Book; onClose(): void }) 
   }, [book.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const c = cands?.[pick];
   const ours = ix.authorsByBook.get(book.id)?.[0]?.name;
-  const titleDiff = c && c.title.split(':')[0].trim().toLowerCase() !== book.title.split(':')[0].trim().toLowerCase();
+  const sp = splitSeries(book.title);
+  const isSeriesBook = !!(c && sp && titleScore(sp.name, c.title) === 1 && titleScore(sp.series, c.title) < 1);
+  const [useSeries, setUseSeries] = useState(true);
+  const titleDiff = c && !isSeriesBook && c.title.split(':')[0].trim().toLowerCase() !== book.title.split(':')[0].trim().toLowerCase();
   const authorDiff = c && ours && c.authors[0] && c.authors[0].toLowerCase() !== ours.toLowerCase();
   return (
     <Modal title={`Look up “${book.title}”`} onClose={onClose}>
@@ -52,19 +57,26 @@ export function LookupModal({ book, onClose }: { book: Book; onClose(): void }) 
         {fa && <>First {fa.basis === 'written' ? 'written' : 'published'} <b style={{ color: 'var(--text)' }}>{yearLabel(fa.year, fa.approx)}</b> (<a className="alink" href={`https://www.wikidata.org/wiki/${fa.qid}`} target="_blank" rel="noreferrer">Wikidata</a>). That's the year the book gets, whichever result you pick{book.pub_year_source === 'you' ? ', unless you set the year yourself' : ''}.</>}
         {fa === null && 'Wikidata doesn’t know this one, so the year comes from the earliest edition Open Library has.'}
       </div>
+      <div className="row">
+        <input className="input" style={{ flex: 1 }} value={q} placeholder="Not listed? Search a different title or author" aria-label="Search again"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { setCands(null); setPick(0); setSearched(true); en.searchFor(book, q.trim()).then((c) => setCands(c.slice(0, 10))).catch((x: Error) => setErr(x.message)); } }} />
+        <button type="button" className="btn" disabled={!q.trim()} onClick={() => { setCands(null); setPick(0); setSearched(true); en.searchFor(book, q.trim()).then((c) => setCands(c.slice(0, 10))).catch((x: Error) => setErr(x.message)); }}>Search</button>
+      </div>
       {!cands && !err && <p className="muted">Searching Open Library…</p>}
       {err && <p style={{ color: 'var(--danger)' }}>{err}</p>}
-      {cands && !cands.length && <p className="muted">Nothing found. Try fixing the title or author first.</p>}
+      {cands && !cands.length && <p className="muted">{searched ? 'Nothing found for that. Try fewer words, or just the author.' : 'Nothing found. Search a different title or author above.'}</p>}
       {cands && cands.length > 0 && (
         <>
           <div className="cand-list">{cands.map((x, i) => <CandidateRow key={x.key} c={x} picked={i === pick} onPick={() => setPick(i)} />)}</div>
           <span className="faint" style={{ fontSize: 12 }}>Fills in empty fields only, plus the cover. Anything you've typed stays.</span>
+          {isSeriesBook && <label className="row" style={{ fontSize: 12 }}><input type="checkbox" checked={useSeries} onChange={(e) => setUseSeries(e.target.checked)} />Title → “{sp!.name}”, series → “{sp!.series}”</label>}
           {titleDiff && <label className="row" style={{ fontSize: 12 }}><input type="checkbox" checked={fixTitle} onChange={(e) => setFixTitle(e.target.checked)} />Also change the title to “{c!.title}”</label>}
           {authorDiff && <label className="row" style={{ fontSize: 12 }}><input type="checkbox" checked={fixAuthor} onChange={(e) => setFixAuthor(e.target.checked)} />Also rename “{ours}” to “{c!.authors[0]}” (on all their books)</label>}
           <div className="row"><span className="spacer" /><button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
             <button type="button" className="btn primary" disabled={busy} onClick={async () => {
               setBusy(true);
-              await en.applyCandidate(book, c!, { fixTitle: titleDiff && fixTitle ? c!.title : undefined, fixAuthor: authorDiff && fixAuthor ? { from: ours!, to: c!.authors[0] } : undefined });
+              await en.applyCandidate(book, c!, { fixTitle: titleDiff && fixTitle ? c!.title : undefined, fixAuthor: authorDiff && fixAuthor ? { from: ours!, to: c!.authors[0] } : undefined, series: isSeriesBook && useSeries ? sp! : undefined });
               onClose();
             }}>{busy ? 'Filling in…' : 'Use this one'}</button>
           </div>

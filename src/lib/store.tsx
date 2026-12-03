@@ -18,6 +18,7 @@ export interface Indexes {
   itemsByList: Map<string, { book_id: string; position: number; id: string }[]>;
   listsByBook: Map<string, string[]>;
   settings: Map<string, unknown>;
+  series: Map<string, { id: string; name: string }>;
 }
 
 interface Toast { id: number; text: string; undo?: boolean; error?: boolean }
@@ -72,7 +73,8 @@ function buildIndexes(d: DataSet): Indexes {
   }
   for (const v of itemsByList.values()) v.sort((a, b) => a.position - b.position);
   const settings = new Map(d.bk_settings.map((s) => [s.id, s.value]));
-  return { books, authors, authorByKey, authorsByBook, booksByAuthor, tagsByBook, booksByTag, itemsByList, listsByBook, settings };
+  const series = new Map(d.bk_series.map((x) => [x.id, x]));
+  return { books, authors, authorByKey, authorsByBook, booksByAuthor, tagsByBook, booksByTag, itemsByList, listsByBook, settings, series };
 }
 
 /** Applies row states to a data set, returning a new one (only the touched tables are copied). */

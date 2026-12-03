@@ -32,7 +32,25 @@ export function titleScore(ours: string, theirs: string): number {
   return ratio;
 }
 
-const lastName = (n: string) => { const p = norm(n).split(' '); return p[p.length - 1] ?? ''; };
+/** Surname: the last word, or the part before the comma in "Collins, James C."; titles like "Dr." and "Jr." ignored. */
+const lastName = (n: string) => {
+  if (n.includes(',')) return norm(n.split(',')[0]);
+  const p = norm(n).split(' ').filter((w) => !['dr', 'jr', 'sr', 'phd', 'md', 'sir', 'prof', 'ii', 'iii'].includes(w));
+  return p[p.length - 1] ?? '';
+};
+
+/**
+ * "The Dark Tower: The Gunslinger" → series "The Dark Tower", book "The Gunslinger". Only a guess from the shape of
+ * the title: "Sapiens: A Brief History of Humankind" splits the same way, which is why the lookups only treat the part
+ * after the colon as the book's own name when a work by that exact name (and author) turns up.
+ */
+export function splitSeries(title: string): { series: string; name: string } | null {
+  const i = title.indexOf(':');
+  if (i < 0) return null;
+  const series = title.slice(0, i).trim(), name = title.slice(i + 1).trim();
+  if (series.length < 2 || name.length < 2) return null;
+  return { series, name };
+}
 
 /** 1 = same author; ~0.85 = same surname with a small slip ("Picketty" vs "Piketty"); 0 = different. No author on our side scores 0.6. */
 export function authorScore(ours: string[], theirs: string[] | undefined): number {
@@ -62,13 +80,19 @@ export interface Candidate {
   score: number;
 }
 
+/** Title score against the full title or, for "Series: Book" titles, the book's own name — whichever fits better. */
+export function bestTitleScore(ours: string, theirs: string): number {
+  const sp = splitSeries(ours);
+  return Math.max(titleScore(ours, theirs), sp ? titleScore(sp.name, theirs) : 0);
+}
+
 export function toCandidate(d: OLDoc, ours: { title: string; authors: string[] }): Candidate {
   const lang = d.language?.includes('eng') ? 'English' : null;
   return {
     key: d.key, title: d.title, subtitle: d.subtitle ?? null, authors: d.author_name ?? [], authorKeys: d.author_key ?? [],
     year: d.first_publish_year ?? null, cover: d.cover_i ? coverUrl(d.cover_i, 'M') : null, pages: d.number_of_pages_median ?? null,
     language: lang, editions: d.edition_count ?? 0,
-    score: Math.round((titleScore(ours.title, d.title) * 0.65 + authorScore(ours.authors, d.author_name) * 0.35) * 100) / 100,
+    score: Math.round((bestTitleScore(ours.title, d.title) * 0.65 + authorScore(ours.authors, d.author_name) * 0.35) * 100) / 100,
   };
 }
 
@@ -99,8 +123,8 @@ export function rankCandidates(docs: OLDoc[], ours: { title: string; authors: st
 }
 
 export type Verdict =
-  | { kind: 'apply'; cand: Candidate; others: Candidate[] }
-  | { kind: 'review'; cand: Candidate | null; others: Candidate[]; titleFix?: string; authorFix?: { from: string; to: string } }
+  | { kind: 'apply'; cand: Candidate; others: Candidate[]; series?: { series: string; name: string } }
+  | { kind: 'review'; cand: Candidate | null; others: Candidate[]; titleFix?: string; authorFix?: { from: string; to: string }; series?: { series: string; name: string } }
   | { kind: 'none' };
 
 /**
@@ -108,20 +132,47 @@ export type Verdict =
  * - apply: same title and author — safe to fill in
  * - review: close but not certain, or our spelling looks off — ask first
  * - none: nothing plausible
+ * For "Series: Book" titles, a work named exactly like the part after the colon (same author) wins: it's that book,
+ * and the part before the colon is its series. Otherwise the part before the colon is matched as usual.
+ * An author fix is only suggested when the SURNAME looks misspelt ("Colins" → "Collins"); a fuller or differently
+ * written name with the same surname ("Victor Frankl" / "Viktor Emil Frankl") keeps your version.
  */
 export function judge(ours: { title: string; authors: string[] }, cands: Candidate[]): Verdict {
+  const sp = splitSeries(ours.title);
+  if (sp) {
+    const named = cands.find((c) => titleScore(sp.name, c.title) === 1 && authorScore(ours.authors, c.authors) >= 0.8);
+    if (named && titleScore(sp.series, named.title) < 1) {
+      const others = cands.filter((c) => c !== named).slice(0, 4);
+      return authorScore(ours.authors, named.authors) >= 0.9 || !ours.authors.length
+        ? { kind: 'apply', cand: named, others, series: sp }
+        : { kind: 'review', cand: named, others, series: sp, authorFix: surnameFix(ours.authors, named.authors) };
+    }
+  }
   const top = cands[0];
   if (!top || top.score < 0.55) return { kind: 'none' };
   const others = cands.slice(1, 5).filter((c) => c.score >= 0.5);
   const ts = titleScore(ours.title, top.title), as = authorScore(ours.authors, top.authors);
   const titleFix = ts < 1 && ts >= 0.75 && mainTitle(top.title) !== mainTitle(ours.title) ? top.title : undefined;
-  let authorFix: { from: string; to: string } | undefined;
-  if (as < 1 && as >= 0.8 && ours.authors[0] && top.authors[0] && nameKey(ours.authors[0]) !== nameKey(top.authors[0])) {
-    authorFix = { from: ours.authors[0], to: top.authors.find((n) => lastName(n) === lastName(ours.authors[0]) || levenshtein(lastName(n), lastName(ours.authors[0])) <= 2) ?? top.authors[0] };
-  }
-  if (ts === 1 && (as === 1 || (as >= 0.9 && !authorFix))) return { kind: 'apply', cand: top, others };
+  const authorFix = surnameFix(ours.authors, top.authors);
+  if (ts === 1 && as >= 0.9) return { kind: 'apply', cand: top, others };
   if (ts === 1 && !ours.authors.length) return { kind: 'review', cand: top, others };
   return { kind: 'review', cand: top, others, titleFix, authorFix };
+}
+
+/** A suggested author spelling, only when our surname is a near-miss of theirs. */
+function surnameFix(ours: string[], theirs: string[]): { from: string; to: string } | undefined {
+  const a = ours[0];
+  if (!a || !theirs.length) return undefined;
+  const la = lastName(a);
+  if (theirs.some((n) => lastName(n) === la)) return undefined; // same surname: keep yours
+  const near = theirs.filter((n) => !n.includes(',')).find((n) => la.length > 3 && levenshtein(lastName(n), la) <= Math.max(1, Math.floor(la.length / 5)))
+    ?? theirs.find((n) => la.length > 3 && levenshtein(lastName(n), la) <= Math.max(1, Math.floor(la.length / 5)));
+  if (!near) return undefined;
+  // Keep the shape of your name, fixing only the surname: "Jim Colins" → "Jim Collins", not "Collins, James C."
+  const fixedSurname = near.includes(',') ? near.split(',')[0].trim() : near.trim().split(/\s+/).pop()!;
+  const parts = a.trim().split(/\s+/);
+  parts[parts.length - 1] = fixedSurname;
+  return { from: a, to: parts.join(' ') };
 }
 
 /** What a match would fill in on a book: empty fields only, never anything already there. */

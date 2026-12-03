@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { applyBookPatch } from './books';
-import { fillPatch, judge, pickFirstAppeared, rankCandidates, yearNeedsReview, type Candidate, type FirstAppeared } from './match';
-import { authorPhotoUrl, getAuthor, getWork, searchByAuthor, searchWorks, textOf, wikidataBirthplace, wikidataWorks } from './openlibrary';
+import { fillPatch, judge, pickFirstAppeared, rankCandidates, splitSeries, yearNeedsReview, type Candidate, type FirstAppeared } from './match';
+import { authorPhotoUrl, getAuthor, getWork, searchAny as searchAnyText, searchByAuthor, searchWorks, textOf, wikidataBirthplace, wikidataWorks } from './openlibrary';
 import { useStore, type Change } from './store';
-import type { Author, Book, CacheRow } from './types';
-import { nameKey, now, sortTitle } from './util';
+import type { Author, Book, CacheRow, Series } from './types';
+import { nameKey, norm, now, sortTitle, uid } from './util';
 
 export interface ReviewItem {
   bookId: string;
@@ -14,6 +14,8 @@ export interface ReviewItem {
   others: Candidate[];
   titleFix?: string;
   authorFix?: { from: string; to: string };
+  /** "Series: Book" title: the book's own name and its series. */
+  series?: { series: string; name: string };
   heldYear?: number;
 }
 
@@ -28,7 +30,9 @@ interface Enricher {
   /** Search results for one book, best first. */
   candidatesFor(b: Book): Promise<Candidate[]>;
   /** Fill a book in from a chosen result; optionally take the suggested title / author spelling too. */
-  applyCandidate(b: Book, c: Candidate, opts?: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null }): Promise<void>;
+  applyCandidate(b: Book, c: Candidate, opts?: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null; series?: { series: string; name: string } }): Promise<void>;
+  /** Free search (what you type), for when the right book isn't among the suggestions. */
+  searchFor(b: Book, text: string): Promise<Candidate[]>;
   dismissReview(bookId: string): Promise<void>;
   /** When this book first appeared, per Wikidata (null if Wikidata doesn't know it). */
   firstAppearedFor(b: Book): Promise<FirstAppeared | null>;
@@ -61,15 +65,32 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
     const names = authorsOf(b.id).map((a) => a.name);
     const ours = { title: b.title, authors: names };
     let docs = await searchWorks(b.title, names[0]);
+    const sp = splitSeries(b.title);
+    if (sp) docs = docs.concat(await searchWorks(sp.name, names[0]));
     let cands = rankCandidates(docs, ours);
     if (!cands.length || cands[0].score < 0.85) {
       docs = docs.concat(await searchWorks(b.title));
       if (names[0]) docs = docs.concat(await searchByAuthor(names[0])); // catches misspelt titles
-      const seen = new Set<string>();
-      cands = rankCandidates(docs.filter((d) => !seen.has(d.key) && seen.add(d.key)), ours);
     }
-    return cands;
+    const seen = new Set<string>();
+    return rankCandidates(docs.filter((d) => !seen.has(d.key) && seen.add(d.key)), ours);
   }, []);
+
+  const searchFor = useCallback(async (b: Book, text: string): Promise<Candidate[]> => {
+    const names = authorsOf(b.id).map((a) => a.name);
+    const docs = await searchAnyText(text);
+    // Keep Open Library's own order for what you typed, but fold duplicate works together
+    return rankCandidates(docs, { title: text, authors: names });
+  }, []);
+
+  /** Changes that put a book in a series (reusing one with the same name). */
+  const seriesChanges = (seriesName: string): { changes: Change[]; id: string } => {
+    const have = ref.current.data.bk_series.find((x) => norm(x.name) === norm(seriesName));
+    if (have) return { changes: [], id: have.id };
+    const t = now();
+    const row: Series = { id: uid(), name: seriesName, description: null, created_at: t, updated_at: t };
+    return { changes: [{ table: 'bk_series', before: null, after: row }], id: row.id };
+  };
 
   /** Changes that link our authors to Open Library's, and fix an author's spelling if asked. */
   const authorChanges = (b: Book, c: Candidate, fixAuthor?: { from: string; to: string }): Change[] => {
@@ -103,6 +124,11 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
 
   const firstAppearedFor = useCallback(async (b: Book): Promise<FirstAppeared | null> => {
     const names = authorsOf(b.id).map((a) => a.name);
+    const sp = splitSeries(b.title);
+    if (sp && names.length) {
+      const named = pickFirstAppeared({ title: sp.name, authors: names }, await wikidataWorks(sp.name, true));
+      if (named) return named;
+    }
     const main = b.title.split(':')[0].trim();
     let fa = pickFirstAppeared({ title: b.title, authors: names }, await wikidataWorks(main, names.length > 0));
     if (!fa && sortTitle(main) !== main) fa = pickFirstAppeared({ title: b.title, authors: names }, await wikidataWorks(sortTitle(main), names.length > 0));
@@ -163,16 +189,24 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
     await ref.current.commit('Kept', ids.flatMap((id) => removeRow(`wdlog:${id}`)), { quiet: true, noUndo: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const applyCandidate = useCallback(async (b0: Book, c: Candidate, opts: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null } = {}) => {
+  const applyCandidate = useCallback(async (b0: Book, c: Candidate, opts: { fixTitle?: string; fixAuthor?: { from: string; to: string }; year?: number | null; series?: { series: string; name: string } } = {}) => {
     const b = ref.current.ix.books.get(b0.id) ?? b0;
     const work = await getWork(c.key).catch(() => null);
-    const { patch } = fillPatch(b, c, { description: textOf(work?.description) });
+    // Picking a result by hand replaces what an earlier (wrong) match filled in
+    const { patch } = fillPatch({ ...b, ol_work_id: null }, c, { description: textOf(work?.description) });
     if (opts.fixTitle) patch.title = opts.fixTitle;
+    const extra: Change[] = [];
+    if (opts.series) {
+      const sc = seriesChanges(opts.series.series);
+      extra.push(...sc.changes);
+      patch.title = opts.series.name;
+      patch.series_id = sc.id;
+    }
     if (opts.year !== undefined && b.pub_year === null) patch.pub_year = opts.year;
     // Picking a result by hand replaces the cover even if there was one (unless you set your own)
     if (c.cover && !b.cover_custom_key) patch.cover_url = c.cover;
     await ref.current.commit(`Filled in “${patch.title ?? b.title}”`, [
-      bookChange(b, patch), ...authorChanges(b, c, opts.fixAuthor),
+      ...extra, bookChange(b, patch), ...authorChanges(b, c, opts.fixAuthor),
       ...removeRow(`review:${b.id}`), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: c.key })),
     ]);
     // Check the year with the book as it is now (its title may just have been corrected)
@@ -193,7 +227,7 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
       return 'none';
     }
     if (v.kind === 'review') {
-      const item: ReviewItem = { bookId: b.id, kind: 'match', cand: v.cand, others: v.others, titleFix: v.titleFix, authorFix: v.authorFix };
+      const item: ReviewItem = { bookId: b.id, kind: 'match', cand: v.cand, others: v.others, titleFix: v.titleFix, authorFix: v.authorFix, series: v.series };
       await ref.current.commit('Looked up', [putRow(cacheRow(`review:${b.id}`, 'review', item)), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'review' }))], { quiet: true, noUndo: true });
       return 'review';
     }
@@ -201,7 +235,15 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
     const held = yearNeedsReview(b);
     const fresh = ref.current.ix.books.get(b.id) ?? b;
     const { patch, heldYear } = fillPatch(fresh, v.cand, { description: textOf(work?.description) }, { yearNeedsReview: held });
-    const changes: Change[] = [bookChange(fresh, patch), ...authorChanges(fresh, v.cand), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: v.cand.key }))];
+    const seriesExtra: Change[] = [];
+    if (v.series) {
+      // "The Dark Tower: The Gunslinger" becomes "The Gunslinger", in the series "The Dark Tower"
+      const sc = seriesChanges(v.series.series);
+      seriesExtra.push(...sc.changes);
+      patch.title = v.series.name;
+      patch.series_id = sc.id;
+    }
+    const changes: Change[] = [...seriesExtra, bookChange(fresh, patch), ...authorChanges(fresh, v.cand), putRow(cacheRow(`match:${b.id}`, 'match', { status: 'applied', key: v.cand.key }))];
     if (held) changes.push(putRow(cacheRow(`review:${b.id}`, 'review', { bookId: b.id, kind: 'year', cand: v.cand, others: [], heldYear: heldYear ?? undefined } satisfies ReviewItem)));
     await ref.current.commit('Filled in details', changes, { quiet: true, noUndo: true });
     return held ? 'review' : 'applied';
@@ -226,10 +268,44 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
     ], { quiet: true, noUndo: true });
   };
 
+  /**
+   * One-off repair (Dec 2026): before the lookups understood "Series: Book" titles, all 13 Wheel of Time books (and the
+   * Dark Tower, Lord of the Rings) were matched to the SERIES and given its cover and year. This clears those matches,
+   * puts back the years that were replaced, and re-queues every unanswered suggestion under the new rules.
+   */
+  const repairOnce = async () => {
+    const cur = ref.current;
+    if (cur.setting('repair.series.v1', false)) return;
+    const groups = new Map<string, Book[]>();
+    for (const b of cur.data.bk_books) if (b.ol_work_id && b.title.includes(':')) groups.set(b.ol_work_id, [...(groups.get(b.ol_work_id) ?? []), b]);
+    const bad = [...groups.values()].filter((g) => g.length >= 3).flat();
+    const changes: Change[] = [];
+    const rowById = new Map(cur.data.bk_cache.map((r) => [r.id, r]));
+    const drop = (id: string) => { const r = rowById.get(id); if (r) { changes.push({ table: 'bk_cache', before: r, after: null }); rowById.delete(id); } };
+    for (const b of bad) {
+      const log = rowById.get(`wdlog:${b.id}`)?.payload as YearChange | undefined;
+      const imported = { ...b.imported };
+      for (const k of ['ol_work_id', 'wikidata_id', 'cover_url', 'pages', 'description', 'language', 'subtitle', 'pub_date']) delete imported[k];
+      const after: Book = {
+        ...b, ol_work_id: null, wikidata_id: null, cover_url: null, pages: null, description: null, language: null, subtitle: null, pub_date: null,
+        pub_year_source: b.pub_year_source === 'wikidata' ? 'sheet' : b.pub_year_source, imported, updated_at: now(),
+      };
+      if (log) { after.pub_year = log.from.year; after.pub_year_approx = log.from.approx; after.pub_year_source = log.from.source; imported.pub_year = log.from.year; }
+      changes.push({ table: 'bk_books', before: b, after });
+      for (const k of ['wdlog', 'wd', 'match', 'review']) drop(`${k}:${b.id}`);
+    }
+    for (const r of [...rowById.values()]) {
+      if (r.source === 'review' && (r.payload as ReviewItem).kind === 'match') { drop(r.id); drop(`match:${(r.payload as ReviewItem).bookId}`); }
+    }
+    if (changes.length) await cur.commit('Repaired series matches', changes, { quiet: true, noUndo: true });
+    cur.saveSetting('repair.series.v1', true);
+  };
+
   const start = useCallback(() => {
     if (state.running) return;
     stop.current = false;
     void (async () => {
+      await repairOnce();
       const looked = () => new Set(ref.current.data.bk_cache.filter((r) => r.source === 'match').map((r) => r.id.slice(6)));
       const todo = ref.current.data.bk_books.filter((b) => !looked().has(b.id) && !b.ol_work_id);
       setState({ ...idle, running: true, phase: 'books', total: todo.length });
@@ -286,5 +362,5 @@ export function EnrichProvider({ children }: { children: ReactNode }) {
 
   const pause = useCallback(() => { stop.current = true; }, []);
 
-  return <Ctx.Provider value={{ state, start, pause, candidatesFor, applyCandidate, dismissReview, firstAppearedFor, acceptYear, undoYearChange, keepYearChanges }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ state, start, pause, candidatesFor, searchFor, applyCandidate, dismissReview, firstAppearedFor, acceptYear, undoYearChange, keepYearChanges }}>{children}</Ctx.Provider>;
 }

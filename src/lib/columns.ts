@@ -36,6 +36,8 @@ export const BUILTIN: Col[] = [
   { key: 'date_started', label: 'Date started', kind: 'date', width: 116, get: (b) => b.date_started, text: (b) => dateLabel(b.date_started), edit: 'date_started' },
   { key: 'tags', label: 'Tags', kind: 'tags', width: 180, get: (b, ix) => (ix.tagsByBook.get(b.id) ?? []).length || null },
   { key: 'lists', label: 'Lists', kind: 'lists', width: 160, get: (b, ix) => (ix.listsByBook.get(b.id) ?? []).length || null },
+  { key: 'series', label: 'Series', kind: 'text', width: 160, get: (b, ix) => (b.series_id ? ix.series.get(b.series_id)?.name.toLowerCase() ?? null : null) || null,
+    text: (b, ix) => (b.series_id ? `${ix.series.get(b.series_id)?.name ?? ''}${b.series_index !== null ? ` #${b.series_index}` : ''}` : '') },
   { key: 'recommended_by', label: 'Recommended by', kind: 'text', width: 140, get: (b) => b.recommended_by?.toLowerCase() || null, text: (b) => b.recommended_by ?? '', edit: 'recommended_by' },
   { key: 'genre', label: 'Genre', kind: 'text', width: 180, get: (b) => b.genre?.toLowerCase() || null, text: (b) => b.genre ?? '', edit: 'genre' },
   { key: 'form', label: 'Form', kind: 'text', width: 104, get: (b) => b.form?.toLowerCase() || null, text: (b) => b.form ?? '', edit: 'form' },

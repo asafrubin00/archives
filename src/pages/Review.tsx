@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CandidateRow } from '../components/Lookup';
+import { CandidateRow, LookupModal } from '../components/Lookup';
 import { Cover } from '../components/ui';
 import { parseWhen, yearLabel } from '../lib/dates';
 import { useEnricher, type ReviewItem, type YearChange } from '../lib/enrich';
@@ -17,6 +17,8 @@ function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
   const [busy, setBusy] = useState(false);
   const [fixTitle, setFixTitle] = useState(true);
   const [fixAuthor, setFixAuthor] = useState(true);
+  const [useSeries, setUseSeries] = useState(true);
+  const [searching, setSearching] = useState(false);
   const ours = (ix.authorsByBook.get(book.id) ?? []).map((a) => a.name).join(', ');
   const c = cands[pick];
   return (
@@ -27,6 +29,7 @@ function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
           <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'}{book.pub_year !== null ? ` · ${yearLabel(book.pub_year, book.pub_year_approx)}` : ''}</span>
           {item.titleFix && <label className="fix"><input type="checkbox" checked={fixTitle} onChange={(e) => setFixTitle(e.target.checked)} />Title → <b>{item.titleFix}</b></label>}
+          {item.series && <label className="fix"><input type="checkbox" checked={useSeries} onChange={(e) => setUseSeries(e.target.checked)} />Title → <b>{item.series.name}</b>, series → <b>{item.series.series}</b></label>}
           {item.authorFix && <label className="fix"><input type="checkbox" checked={fixAuthor} onChange={(e) => setFixAuthor(e.target.checked)} />Author → <b>{item.authorFix.to}</b></label>}
         </div>
       </div>
@@ -36,10 +39,12 @@ function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
       <div className="review-actions">
         <button type="button" className="btn primary" disabled={busy || !c} onClick={async () => {
           setBusy(true);
-          await en.applyCandidate(book, c, { fixTitle: pick === 0 && item.titleFix && fixTitle ? item.titleFix : undefined, fixAuthor: pick === 0 && item.authorFix && fixAuthor ? item.authorFix : undefined });
+          await en.applyCandidate(book, c, { fixTitle: pick === 0 && item.titleFix && fixTitle ? item.titleFix : undefined, fixAuthor: pick === 0 && item.authorFix && fixAuthor ? item.authorFix : undefined, series: pick === 0 && item.series && useSeries ? item.series : undefined });
         }}>Use this</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => setSearching(true)}>Search again</button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => { setBusy(true); void en.dismissReview(book.id); }}>Skip</button>
       </div>
+      {searching && <LookupModal book={book} onClose={() => setSearching(false)} />}
     </div>
   );
 }
@@ -137,8 +142,8 @@ export function Review() {
   const [tab, setTab] = useState<'fixes' | 'matches' | 'years' | 'changes'>('fixes');
   const [busyAll, setBusyAll] = useState(false);
   const items = useMemo(() => data.bk_cache.filter((r) => r.source === 'review').map((r) => r.payload as ReviewItem).filter((it) => ix.books.has(it.bookId)), [data.bk_cache, ix]);
-  const fixes = items.filter((it) => it.kind === 'match' && (it.titleFix || it.authorFix));
-  const matches = items.filter((it) => it.kind === 'match' && !it.titleFix && !it.authorFix);
+  const fixes = items.filter((it) => it.kind === 'match' && (it.titleFix || it.authorFix || it.series));
+  const matches = items.filter((it) => it.kind === 'match' && !it.titleFix && !it.authorFix && !it.series);
   const years = items.filter((it) => it.kind === 'year' || it.kind === 'wdyear');
   const changes = useMemo(() => data.bk_cache.filter((r) => r.source === 'wdlog').map((r) => r.payload as YearChange).filter((c) => ix.books.has(c.bookId)), [data.bk_cache, ix]);
   const shown = tab === 'fixes' ? fixes : tab === 'matches' ? matches : tab === 'years' ? years : [];
@@ -160,7 +165,7 @@ export function Review() {
             setBusyAll(true);
             for (const it of fixes) {
               const b = ix.books.get(it.bookId);
-              if (b && it.cand) await en.applyCandidate(b, it.cand, { fixTitle: it.titleFix, fixAuthor: it.authorFix });
+              if (b && it.cand) await en.applyCandidate(b, it.cand, { fixTitle: it.titleFix, fixAuthor: it.authorFix, series: it.series });
             }
             setBusyAll(false);
           }}>{busyAll ? 'Accepting…' : 'Accept all fixes'}</button>

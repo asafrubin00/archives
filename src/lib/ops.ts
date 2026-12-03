@@ -74,6 +74,21 @@ export function useOps() {
     await commit(`Deleted ${ids.length === 1 ? 'a book' : `${ids.length} books`}`, changes);
   }, [data, ix, commit]);
 
+  /** Puts a book in a series by name (reusing one with that name, or making it), with its number in the series. Empty name takes it out. */
+  const setSeries = useCallback(async (bookId: string, name: string, index: number | null) => {
+    const b = ix.books.get(bookId);
+    if (!b) return;
+    const changes: Change[] = [];
+    let sid: string | null = null;
+    if (name.trim()) {
+      const have = data.bk_series.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+      if (have) sid = have.id;
+      else { const t = now(); const row = { id: uid(), name: name.trim(), description: null, created_at: t, updated_at: t }; sid = row.id; changes.push({ table: 'bk_series', before: null, after: row }); }
+    }
+    changes.push({ table: 'bk_books', before: b, after: { ...b, series_id: sid, series_index: sid ? index : null, updated_at: now() } });
+    await commit('Series changed', changes);
+  }, [data, ix, commit]);
+
   // ——— Tags ———
   const createTag = useCallback(async (name: string, color: string | null = null) => {
     const t = now();
@@ -151,5 +166,5 @@ export function useOps() {
     ],
   ), [commit]);
 
-  return { editBooks, setCustom, revertField, setAuthors, addBook, deleteBooks, createTag, updateTag, deleteTag, tagBooks, createList, updateList, deleteList, listBooks, reorderList, reorderLists, createField, deleteField, applyImport };
+  return { editBooks, setSeries, setCustom, revertField, setAuthors, addBook, deleteBooks, createTag, updateTag, deleteTag, tagBooks, createList, updateList, deleteList, listBooks, reorderList, reorderLists, createField, deleteField, applyImport };
 }
