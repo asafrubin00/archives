@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { applyBookPatch } from '../lib/books';
-import { getEpub } from '../lib/files';
+import { forgetOnDevice, getEpub } from '../lib/files';
 import { useStore, type Change } from '../lib/store';
 import type { Annotation, Book, ReadingState } from '../lib/types';
 import { now, today, uid } from '../lib/util';
@@ -397,7 +397,12 @@ export function Reader() {
       </header>
 
       <div className="reader-stage" ref={hostRef} />
-      {phase !== 'ready' && <div className="reader-msg">{msg}{phase === 'error' && <button type="button" className="btn" style={{ marginTop: 10 }} onClick={back}>Go back</button>}</div>}
+      {phase !== 'ready' && <div className="reader-msg">{msg}{phase === 'error' && (
+        <div className="row" style={{ marginTop: 10, gap: 8 }}>
+          <button type="button" className="btn primary" onClick={() => { void forgetOnDevice(book.id).then(() => window.location.reload()); }}>Download again</button>
+          <button type="button" className="btn" onClick={back}>Go back</button>
+        </div>
+      )}</div>}
 
       {hereMark && !chrome && <div className="reader-ribbon" aria-hidden />}
 
