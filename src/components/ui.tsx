@@ -81,7 +81,7 @@ export function Popover({ open, onClose, children, style }: { open: boolean; onC
   return <div ref={ref} className="pop" style={style} role="dialog">{children}</div>;
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -89,7 +89,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={wide ? { width: 'min(920px, 100%)' } : undefined}>
         <div className="row"><h2>{title}</h2><span className="spacer" /><button type="button" className="icon-btn ghost" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
         {children}
       </div>

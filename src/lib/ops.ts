@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import { applyBookPatch, newBook } from './books';
 import { newAuthor, type ImportPlan } from './importSheet';
 import { useStore, type Change } from './store';
-import type { Book, BookAuthor, Field, FieldType, List, Status, Tag } from './types';
+import type { Candidate } from './match';
+import type { Author, Book, BookAuthor, Field, FieldType, List, Status, Tag } from './types';
 import { nameKey, now, uid } from './util';
 
 /** Every change to the library goes through here, so each one can be undone. */
@@ -89,6 +90,33 @@ export function useOps() {
     await commit('Series changed', changes);
   }, [data, ix, commit]);
 
+  const updateAuthor = useCallback((a: Author, patch: Partial<Author>, label: string) =>
+    commit(label, [{ table: 'bk_authors', before: a, after: { ...a, ...patch, updated_at: now() } }]), [commit]);
+
+  /** Adds works from an author's bibliography as unread books, linked to that author (and any co-authors). */
+  const importWorks = useCallback(async (author: Author, works: Candidate[]) => {
+    const changes: Change[] = [];
+    const made = new Map<string, string>();
+    const ids: string[] = [];
+    for (const c of works) {
+      const fields: Partial<Book> = { title: c.title, pub_year: c.year, pub_year_source: c.year !== null ? 'openlibrary' : null, ol_work_id: c.key, cover_url: c.cover, pages: c.pages, language: c.language, source: 'openlibrary' };
+      const b = newBook({ ...fields, title: c.title, imported: { ...fields } });
+      ids.push(b.id);
+      changes.push({ table: 'bk_books', before: null, after: b });
+      changes.push({ table: 'bk_book_authors', before: null, after: { id: uid(), book_id: b.id, author_id: author.id, role: 'author', position: 0 } });
+      c.authors.filter((n) => nameKey(n) !== nameKey(author.name) && n.split(' ').pop()?.toLowerCase() !== author.name.split(' ').pop()?.toLowerCase()).slice(0, 3).forEach((n, i) => {
+        const k = nameKey(n);
+        let aid = ix.authorByKey.get(k)?.id ?? made.get(k);
+        if (!aid) { const a = newAuthor(n); aid = a.id; made.set(k, aid); changes.push({ table: 'bk_authors', before: null, after: a }); }
+        changes.push({ table: 'bk_book_authors', before: null, after: { id: uid(), book_id: b.id, author_id: aid, role: 'author', position: i + 1 } });
+      });
+      // Already looked up: no need for the Open Library pass, only the Wikidata year check
+      changes.push({ table: 'bk_cache', before: null, after: { id: `match:${b.id}`, source: 'match', query: `match:${b.id}`, payload: { status: 'applied', key: c.key }, fetched_at: now() } });
+    }
+    await commit(`Added ${works.length === 1 ? `“${works[0].title}”` : `${works.length} books`} from ${author.name}`, changes);
+    return ids;
+  }, [ix, commit]);
+
   // ——— Tags ———
   const createTag = useCallback(async (name: string, color: string | null = null) => {
     const t = now();
@@ -166,5 +194,5 @@ export function useOps() {
     ],
   ), [commit]);
 
-  return { editBooks, setSeries, setCustom, revertField, setAuthors, addBook, deleteBooks, createTag, updateTag, deleteTag, tagBooks, createList, updateList, deleteList, listBooks, reorderList, reorderLists, createField, deleteField, applyImport };
+  return { editBooks, updateAuthor, importWorks, setSeries, setCustom, revertField, setAuthors, addBook, deleteBooks, createTag, updateTag, deleteTag, tagBooks, createList, updateList, deleteList, listBooks, reorderList, reorderLists, createField, deleteField, applyImport };
 }

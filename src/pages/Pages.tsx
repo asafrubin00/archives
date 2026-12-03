@@ -7,10 +7,15 @@ import { STATUS_COLOR, STATUS_LABEL } from '../lib/types';
 
 export function BookPage() {
   const { id } = useParams();
-  const { ix } = useStore();
+  const { data, ix } = useStore();
   const b = id ? ix.books.get(id) : undefined;
   if (!b) return <div className="empty">That book isn’t in your library. <Link to="/library" className="alink">Back to the Library</Link></div>;
   const authors = ix.authorsByBook.get(b.id) ?? [];
+  const series = b.series_id ? ix.series.get(b.series_id) : undefined;
+  const inSeries = series ? data.bk_books.filter((x) => x.series_id === series.id)
+    .sort((x, y) => (x.series_index ?? 9999) - (y.series_index ?? 9999) || (x.pub_year ?? 9999) - (y.pub_year ?? 9999)) : [];
+  const at = inSeries.findIndex((x) => x.id === b.id);
+  const prev = at > 0 ? inSeries[at - 1] : undefined, next = at >= 0 && at < inSeries.length - 1 ? inSeries[at + 1] : undefined;
   return (
     <div className="page" style={{ maxWidth: 640 }}>
       <div className="row" style={{ gap: 14, alignItems: 'flex-end', marginBottom: 14 }}>
@@ -22,6 +27,15 @@ export function BookPage() {
           <div className="row" style={{ marginTop: 6, gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR[b.status] }} />{STATUS_LABEL[b.status]}</div>
         </div>
       </div>
+      {series && (
+        <div className="row panel" style={{ padding: '6px 10px', marginBottom: 10, gap: 8, fontSize: 12 }}>
+          {prev ? <Link className="alink" to={`/book/${prev.id}`}>← {prev.title}</Link> : <span className="faint">First in series</span>}
+          <span className="spacer" />
+          <Link className="alink" to={`/series/${series.id}`}><b>{series.name}</b> · {at + 1} of {inSeries.length}</Link>
+          <span className="spacer" />
+          {next ? <Link className="alink" to={`/book/${next.id}`}>{next.title} →</Link> : <span className="faint">Last in series</span>}
+        </div>
+      )}
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><DetailsBody b={b} /></div>
     </div>
   );
@@ -52,27 +66,4 @@ export function ReadingNow() {
 
 export function Placeholder({ title, stage }: { title: string; stage: number }) {
   return <div className="page"><h1>{title}</h1><p className="muted">Coming in Stage {stage}.</p></div>;
-}
-
-export function AuthorStub() {
-  const { id } = useParams();
-  const { ix } = useStore();
-  const a = id ? ix.authors.get(id) : undefined;
-  const books = (a && ix.booksByAuthor.get(a.id)) ?? [];
-  if (!a) return <Placeholder title="Authors" stage={3} />;
-  return (
-    <div className="page">
-      <h1 style={{ fontFamily: 'var(--serif)', fontSize: 24 }}>{a.name}</h1>
-      <p className="muted" style={{ marginTop: -6 }}>The full author page arrives in Stage 3. Books in your library:</p>
-      <div className="panel" style={{ padding: 6 }}>
-        {books.map((id) => ix.books.get(id)).filter(Boolean).sort((x, y) => (x!.pub_year ?? 9999) - (y!.pub_year ?? 9999)).map((b) => (
-          <Link key={b!.id} to={`/book/${b!.id}`} className="row" style={{ height: 32, padding: '0 8px', borderBottom: '1px solid var(--line-soft)' }}>
-            <span className="num faint" style={{ width: 70 }}>{yearLabel(b!.pub_year, b!.pub_year_approx)}</span>
-            <b style={{ flex: 1 }}>{b!.title}</b>
-            <span className="dot" style={{ background: STATUS_COLOR[b!.status] }} />{STATUS_LABEL[b!.status]}
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
 }

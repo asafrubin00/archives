@@ -6,7 +6,8 @@ import { EnrichProvider } from './lib/enrich';
 import { useOps } from './lib/ops';
 import { StoreProvider, useStore } from './lib/store';
 import { LibraryPage } from './pages/LibraryPage';
-import { AuthorStub, BookPage, Placeholder, ReadingNow } from './pages/Pages';
+import { Authors } from './pages/Authors';
+import { BookPage, Placeholder, ReadingNow } from './pages/Pages';
 import { Review } from './pages/Review';
 import { Settings } from './pages/Settings';
 
@@ -45,8 +46,9 @@ function Routed() {
         <Route path="/tag/:id" element={<LibraryPage scope="tag" />} />
         <Route path="/view/:id" element={<LibraryPage scope="view" />} />
         <Route path="/book/:id" element={<BookPage />} />
-        <Route path="/authors" element={<Placeholder title="Authors" stage={3} />} />
-        <Route path="/author/:id" element={<AuthorStub />} />
+        <Route path="/authors" element={<Authors />} />
+        <Route path="/author/:id" element={<LibraryPage scope="author" />} />
+        <Route path="/series/:id" element={<LibraryPage scope="series" />} />
         <Route path="/notes" element={<Placeholder title="Notes" stage={5} />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/review" element={<Review />} />

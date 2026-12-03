@@ -124,3 +124,24 @@ export async function wikidataWorks(title: string, requireAuthor: boolean): Prom
   }
   return [...byId.values()];
 }
+
+export interface OLAuthorHit { key: string; name: string; birth_date?: string; death_date?: string; top_work?: string; work_count?: number }
+
+/** Authors by name, for linking an author to Open Library when the book lookups didn't. */
+export async function searchAuthors(name: string): Promise<OLAuthorHit[]> {
+  const r = await getJSON<{ docs: OLAuthorHit[] }>(`${BASE}/search/authors.json?q=${encodeURIComponent(name)}&limit=8`);
+  return r?.docs ?? [];
+}
+
+/** Everything Open Library has by an author, best-known first (most editions). */
+export async function worksByAuthor(authorKey: string): Promise<OLDoc[]> {
+  const out: OLDoc[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const q = new URLSearchParams({ author_key: authorKey, limit: '500', page: String(page), fields: FIELDS, sort: 'editions' });
+    const r = await getJSON<{ docs: OLDoc[]; numFound?: number }>(`${BASE}/search.json?${q}`);
+    const docs = r?.docs ?? [];
+    out.push(...docs);
+    if (docs.length < 500) break;
+  }
+  return out;
+}

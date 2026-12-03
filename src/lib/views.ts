@@ -15,9 +15,9 @@ export interface SavedView { id: string; name: string; base: string; config: Vie
 export const defaultView = (): ViewConfig => ({ cols: [...DEFAULT_COLS], widths: {}, sort: [{ key: 'title', dir: 1 }], filters: [], mode: 'list' });
 
 /** Columns, widths, sort, filters and list/grid, remembered separately for each place (the Library, each list, each tag). */
-export function useViewConfig(scope: string): [ViewConfig, (patch: Partial<ViewConfig>) => void] {
+export function useViewConfig(scope: string, base?: Partial<ViewConfig>): [ViewConfig, (patch: Partial<ViewConfig>) => void] {
   const { setting, saveSetting } = useStore();
-  const cfg = { ...defaultView(), ...setting<Partial<ViewConfig>>(`view:${scope}`, {}) };
+  const cfg = { ...defaultView(), ...base, ...setting<Partial<ViewConfig>>(`view:${scope}`, {}) };
   const update = useCallback((patch: Partial<ViewConfig>) => {
     saveSetting(`view:${scope}`, { ...cfg, ...patch });
   }, [scope, saveSetting, cfg]);
