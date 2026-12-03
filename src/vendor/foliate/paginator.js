@@ -829,6 +829,8 @@ export class Paginator extends HTMLElement {
         }
     }
     #onTouchMove(e) {
+        // Archives: the page curl handles swipes itself when this attribute is set
+        if (this.hasAttribute('no-swipe')) return
         const state = this.#touchState
         if (state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
@@ -851,6 +853,7 @@ export class Paginator extends HTMLElement {
         this.scrollBy(dx, dy)
     }
     #onTouchEnd() {
+        if (this.hasAttribute('no-swipe')) return
         this.#touchScrolled = false
         if (this.scrolled) return
 

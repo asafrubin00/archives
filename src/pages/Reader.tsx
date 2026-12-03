@@ -8,6 +8,7 @@ import { now, today, uid } from '../lib/util';
 import { Icon } from '../components/ui';
 import { compare, collapse } from '../vendor/foliate/epubcfi.js';
 import { Overlayer } from '../vendor/foliate/overlayer.js';
+import { Curl, forgetStyles, snapshot, type Dir } from '../lib/curl';
 import { byPosition, colourHex, COLOURS, QUOTE_HEX, type Colour } from '../lib/notes';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -18,9 +19,9 @@ interface Loc { cfi: string; fraction: number; chapter: string; page: number; to
 // ---------- Look (Aa): kept per device, with an option to use everywhere ----------
 export interface ReaderStyle {
   theme: 'night' | 'black' | 'paper' | 'sepia'; font: 'publisher' | 'serif' | 'book' | 'sans'; size: number; spacing: number;
-  margin: 's' | 'm' | 'l'; justify: boolean; hyphenate: boolean; flow: 'paginated' | 'scrolled'; turn: 'slide' | 'none';
+  margin: 's' | 'm' | 'l'; justify: boolean; hyphenate: boolean; flow: 'paginated' | 'scrolled'; turn: 'curl' | 'slide' | 'none'; v?: number;
 }
-const DEFAULT_STYLE: ReaderStyle = { theme: 'night', font: 'publisher', size: 100, spacing: 1.5, margin: 'm', justify: true, hyphenate: true, flow: 'paginated', turn: 'slide' };
+const DEFAULT_STYLE: ReaderStyle = { theme: 'night', font: 'publisher', size: 100, spacing: 1.5, margin: 'm', justify: true, hyphenate: true, flow: 'paginated', turn: 'curl', v: 2 };
 export const THEMES: Record<ReaderStyle['theme'], { label: string; bg: string; fg: string; link: string; faint: string }> = {
   night: { label: 'Night', bg: '#161513', fg: '#d9d4ca', link: '#d4a24c', faint: '#7d786e' },
   black: { label: 'Black', bg: '#000000', fg: '#c9c6c0', link: '#d4a24c', faint: '#6c6964' },
@@ -63,8 +64,16 @@ function bookCSS(s: ReaderStyle) {
 function useReaderStyle(): [ReaderStyle, (p: Partial<ReaderStyle>) => void, () => void, boolean] {
   const { setting, saveSetting } = useStore();
   const everywhere = setting<Partial<ReaderStyle> | null>('reader.style', null);
-  const [local, setLocal] = useState<Partial<ReaderStyle> | null>(() => { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null'); } catch { return null; } });
-  const style = { ...DEFAULT_STYLE, ...everywhere, ...local };
+  const [local, setLocal] = useState<Partial<ReaderStyle> | null>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null');
+      // Settings saved before the page curl existed: switch them to the curl once
+      return v && !v.v ? { ...v, turn: 'curl', v: 2 } : v;
+    } catch { return null; }
+  });
+  // Same object until a setting actually changes: re-applying styles re-lays out the book, which would loop
+  const key = JSON.stringify({ ...DEFAULT_STYLE, ...everywhere, ...local });
+  const style = useMemo(() => JSON.parse(key) as ReaderStyle, [key]);
   const update = (p: Partial<ReaderStyle>) => {
     const next = { ...style, ...p };
     setLocal(next);
@@ -118,6 +127,7 @@ export function Reader() {
   const [jumped, setJumped] = useState(false);
   const [askContinue, setAskContinue] = useState(false);
   const lastLoc = useRef<Loc | null>(null);
+  const scheduleSnapRef = useRef<() => void>(() => undefined);
   const bookRef = useRef<Book | undefined>(book);
   bookRef.current = book;
   const stateRef = useRef<ReadingState | undefined>(saved);
@@ -185,6 +195,7 @@ export function Reader() {
     };
     lastLoc.current = l;
     setLoc(l);
+    scheduleSnapRef.current();
     const j = jump.current;
     if (j) {
       if (Date.now() < settleUntil.current) { j.lastCfi = l.cfi; return; }
@@ -204,6 +215,7 @@ export function Reader() {
     if (!b || !hostRef.current) return;
     let cancelled = false;
     let view: FView | null = null;
+    let resizeObs: ResizeObserver | null = null;
     (async () => {
       try {
         const blob = await getEpub(b, (f) => setMsg(`Downloading… ${Math.round(f * 100)}%`));
@@ -241,19 +253,107 @@ export function Reader() {
         settleUntil.current = Date.now() + 700;
         await view.init({ lastLocation: stateRef.current?.cfi ?? null, showTextStart: true });
         setPhase('ready');
+        const cl = new Curl(hostRef.current!);
+        curlRef.current = cl;
+        const fit = () => { const h = hostRef.current; if (h) { cl.resize(h.clientWidth, h.clientHeight); scheduleSnap(300); } };
+        fit();
+        resizeObs = new ResizeObserver(fit); resizeObs.observe(hostRef.current!);
+        applyStyle(view, styleRef.current);
         if (atRef.current) void jumpTo(atRef.current);
         window.setTimeout(() => setChrome(false), 1600);
       } catch (e) {
         if (!cancelled) { setPhase('error'); setMsg((e as Error).message); }
       }
     })();
-    return () => { cancelled = true; view?.close?.(); view?.remove(); viewRef.current = null; };
+    return () => { cancelled = true; resizeObs?.disconnect(); curlRef.current?.canvas.remove(); curlRef.current = null; view?.close?.(); view?.remove(); viewRef.current = null; };
   }, [bookId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const atRef = useRef(at);
   const styleRef = useRef(style);
   styleRef.current = style;
-  useEffect(() => { if (viewRef.current?.renderer) applyStyle(viewRef.current, style); }, [style]);
+  useEffect(() => {
+    const v = viewRef.current;
+    if (!v?.renderer) return;
+    applyStyle(v, style);
+    for (const c of v.renderer.getContents?.() ?? []) if (c.doc) forgetStyles(c.doc);
+    scheduleSnap(400);
+  }, [style]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Page curl ----
+  const curlRef = useRef<Curl | null>(null);
+  const snapTimer = useRef(0);
+  const snapRun = useRef(0);
+  const snapPending = useRef<Promise<void> | null>(null);
+  const curlOn = () => {
+    const v = viewRef.current, st = styleRef.current;
+    return st.turn === 'curl' && st.flow === 'paginated' && !!v?.renderer && !v.isFixedLayout && v.book?.dir !== 'rtl' && !!curlRef.current;
+  };
+  /** Takes a new picture of the page shortly after it settles; the curl uses it for the next turn. */
+  function scheduleSnap(ms = 140) {
+    window.clearTimeout(snapTimer.current);
+    const c = curlRef.current;
+    if (c && !c.active) c.snap = null;
+    if (!curlOn()) return;
+    snapTimer.current = window.setTimeout(async () => {
+      const v = viewRef.current, host = hostRef.current, cl = curlRef.current;
+      if (!v || !host || !cl || cl.active) return;
+      const doc: Document | undefined = v.renderer.getContents?.()?.[0]?.doc;
+      if (!doc) return;
+      const me = ++snapRun.current;
+      const r = host.getBoundingClientRect();
+      const t = THEMES[styleRef.current.theme];
+      const job = (async () => {
+        try {
+          const pic = await snapshot(doc, { left: r.left, top: r.top, width: r.width, height: r.height }, t.bg, Math.min(2, window.devicePixelRatio || 1));
+          if (me === snapRun.current && !cl.active) cl.snap = pic;
+        } catch { /* no curl for this page: the turn falls back to an instant one */ }
+      })();
+      snapPending.current = job;
+      await job;
+      if (snapPending.current === job) snapPending.current = null;
+    }, ms);
+  }
+  /** Paper colour, shadow strength and one/two-page layout for the curl, from the current look and screen. */
+  const prepCurl = (c: Curl) => {
+    const st = styleRef.current, t = THEMES[st.theme];
+    const light = st.theme === 'paper' || st.theme === 'sepia';
+    c.paper = mix(t.bg, light ? '#000000' : '#ffffff', light ? 0.06 : 0.1);
+    c.shadowAlpha = light ? 0.32 : 0.6;
+    const host = hostRef.current;
+    // foliate shows two columns when the screen is landscape and wide enough
+    c.spread = !!host && host.clientWidth > host.clientHeight && host.clientWidth > 680;
+  };
+  const turning = useRef(false);
+  /** Moves the real book one page, with no animation of its own. */
+  const liveTurn = async (dir: Dir) => {
+    const v = viewRef.current;
+    if (!v) return;
+    // Never let a stuck turn freeze the reader: give up waiting after 1.5 s
+    await Promise.race([dir === 'next' ? v.next() : v.prev(), new Promise((r) => setTimeout(r, 1500))]);
+  };
+  /** One page forward or back: curled if possible, otherwise the renderer's own turn. */
+  const turn = useCallback(async (dir: Dir) => {
+    const v = viewRef.current, c = curlRef.current, host = hostRef.current;
+    if (!v) return;
+    if (turning.current) return;
+    if (c) prepCurl(c);
+    // Turning quickly: wait a moment for the picture of this page rather than skipping the curl
+    if (curlOn() && c && !c.snap) {
+      turning.current = true;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      for (let i = 0; i < 6 && !c.snap; i++) await Promise.race([snapPending.current ?? wait(80), wait(80)]);
+      turning.current = false;
+    }
+    if (curlOn() && c && host && c.begin(dir, { x: dir === 'next' ? host.clientWidth - 10 : 10, y: host.clientHeight * 0.85 })) {
+      turning.current = true;
+      try { await liveTurn(dir); c.ready(); await c.auto(); } catch { /* fall through */ } finally { c.finish(); turning.current = false; }
+      return;
+    }
+    if (dir === 'next') await v.goRight(); else await v.goLeft();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  scheduleSnapRef.current = () => scheduleSnap();
 
   // Taps: left third back a page, right third forward, middle shows or hides the bars
   const chromeRef = useRef(chrome);
@@ -263,8 +363,8 @@ export function Reader() {
     if (!host || !v) return;
     const r = host.getBoundingClientRect();
     const f = (x - r.left) / r.width;
-    if (styleRef.current.flow === 'paginated' && f < 0.28) { void v.goLeft(); setChrome(false); }
-    else if (styleRef.current.flow === 'paginated' && f > 0.72) { void v.goRight(); setChrome(false); }
+    if (styleRef.current.flow === 'paginated' && f < 0.28) { void turnRef.current('prev'); setChrome(false); }
+    else if (styleRef.current.flow === 'paginated' && f > 0.72) { void turnRef.current('next'); setChrome(false); }
     else setChrome(!chromeRef.current);
   }, []);
   const tapRef = useRef(tap);
@@ -286,6 +386,52 @@ export function Reader() {
         tapRef.current(x);
       }, 0);
     });
+    // Swipes: with the curl on, the page follows your finger
+    let g: null | { start: { x: number; y: number }; last: { x: number; y: number; t: number }; vx: number; dir: Dir | null; curling: boolean; skip: boolean; live?: Promise<void> } = null;
+    const toStage = (tch: Touch) => {
+      const frame = doc.defaultView?.frameElement as HTMLElement | null;
+      const f = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const h = hostRef.current!.getBoundingClientRect();
+      return { x: f.left + tch.clientX - h.left, y: f.top + tch.clientY - h.top };
+    };
+    doc.addEventListener('touchstart', (e) => {
+      if (g?.curling) { void release(); return; } // a turn whose touch never ended: finish it first
+      if (e.touches.length !== 1 || !curlOn() || turning.current) { g = null; return; }
+      const p = toStage(e.touches[0]);
+      g = { start: p, last: { ...p, t: e.timeStamp }, vx: 0, dir: null, curling: false, skip: false };
+    }, { passive: true });
+    doc.addEventListener('touchmove', (e) => {
+      if (!g || g.skip) return;
+      const p = toStage(e.touches[0]);
+      const dt = Math.max(1, e.timeStamp - g.last.t);
+      g.vx = (p.x - g.last.x) / dt; g.last = { ...p, t: e.timeStamp };
+      if (!g.dir) {
+        const dx = p.x - g.start.x, dy = p.y - g.start.y;
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) || doc.getSelection()?.toString()) { g.skip = true; return; }
+        g.dir = dx < 0 ? 'next' : 'prev';
+        const c = curlRef.current;
+        if (c) prepCurl(c);
+        if (c && c.begin(g.dir, g.start)) {
+          g.curling = true; turning.current = true;
+          setSel(null); setActive(null);
+          g.live = liveTurn(g.dir).then(() => c.ready());
+        } else { g.skip = true; void turnRef.current(g.dir); return; }
+      }
+      if (g.curling) { e.preventDefault(); curlRef.current?.move(p, g.start); }
+    }, { passive: false });
+    const release = async () => {
+      const cur = g; g = null;
+      if (!cur?.curling || !cur.dir) return;
+      const c = curlRef.current!;
+      try {
+        await cur.live; // the real page must have moved before we decide anything
+        const done = await c.end(cur.vx);
+        if (!done) { c.cover(); await liveTurn(cur.dir === 'next' ? 'prev' : 'next'); }
+      } finally { c.finish(); turning.current = false; }
+    };
+    doc.addEventListener('touchend', () => void release());
+    doc.addEventListener('touchcancel', () => void release());
     let t = 0;
     doc.addEventListener('selectionchange', () => {
       window.clearTimeout(t);
@@ -307,8 +453,8 @@ export function Reader() {
   keyRef.current = (e: KeyboardEvent) => {
     const v = viewRef.current;
     if (!v || (e.target as HTMLElement)?.closest?.('input, textarea')) return;
-    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); void v.goLeft(); }
-    else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); void v.goRight(); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); void turnRef.current('prev'); }
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); void turnRef.current('next'); }
     else if (e.key === 'Escape') { if (drawer || aa) { setDrawer(null); setAa(false); } else setChrome((c) => !c); }
   };
   useEffect(() => {
@@ -501,6 +647,8 @@ function applyStyle(view: FView, s: ReaderStyle) {
   r.setAttribute('max-inline-size', '680px');
   r.setAttribute('max-column-count', '2');
   if (s.turn === 'slide') r.setAttribute('animated', ''); else r.removeAttribute('animated');
+  // With the curl, the curl handles swipes; the book itself turns instantly underneath it
+  if (s.turn === 'curl' && s.flow === 'paginated') r.setAttribute('no-swipe', ''); else r.removeAttribute('no-swipe');
   r.setStyles?.(bookCSS(s));
   // Highlights read like marker pen on paper; a touch stronger on dark pages so the colours stay distinct
   const light = s.theme === 'paper' || s.theme === 'sepia';
@@ -704,7 +852,7 @@ function AaPanel({ style: s, set, share, shared, onClose }: { style: ReaderStyle
           </div>
         </div>
         <div className="aa-row"><span>Layout</span>{seg('flow', [['paginated', 'Pages'], ['scrolled', 'Scroll']])}</div>
-        <div className="aa-row"><span>Page turn</span>{seg('turn', [['slide', 'Slide'], ['none', 'None']])}</div>
+        <div className="aa-row"><span>Page turn</span>{seg('turn', [['curl', 'Curl'], ['slide', 'Slide'], ['none', 'None']])}</div>
         <div className="aa-row" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
           <span className="faint" style={{ fontSize: 11 }}>{shared ? 'Same on all your devices' : 'Saved on this device'}</span>
           {!shared && <button type="button" className="btn" onClick={share}>Use on all devices</button>}
@@ -736,4 +884,11 @@ function PopBar({ box, children }: { box: { x: number; top: number; bottom: numb
       {children}
     </div>
   );
+}
+
+/** Two #rrggbb colours mixed: `k` of the second. */
+function mix(a: string, b: string, k: number) {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',')})`;
 }
