@@ -7,6 +7,8 @@
 //   backward: the real (previous) page is the sheet coming back; the snapshot is what it hasn't covered yet
 // The fold is a flat fold (the line halfway between the page corner and your finger), shaded so it reads as paper.
 
+import { Roll } from './curl3d';
+
 type Pt = { x: number; y: number };
 export type Dir = 'next' | 'prev';
 
@@ -116,7 +118,9 @@ const len = (a: Pt) => Math.hypot(a.x, a.y);
 
 export class Curl {
   readonly canvas: HTMLCanvasElement;
-  private g: CanvasRenderingContext2D;
+  private g!: CanvasRenderingContext2D;
+  /** The rolled (3D) page, when the browser can do WebGL; otherwise the flat fold below. */
+  private roll: Roll | null = null;
   private w = 0; private h = 0; private dpr = 1;
   snap: HTMLCanvasElement | null = null;
   private s: null | { dir: Dir; C: Pt; F: Pt; L: number; R: number; ready: boolean } = null;
@@ -129,7 +133,15 @@ export class Curl {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'curl-layer';
     host.append(this.canvas);
-    this.g = this.canvas.getContext('2d')!;
+    try { this.roll = new Roll(this.canvas); } catch (e) {
+      console.warn('Page roll unavailable, using the flat fold:', (e as Error).message);
+      // A canvas that tried WebGL can't switch to 2D: use a fresh one
+      const c = document.createElement('canvas');
+      c.className = 'curl-layer';
+      this.canvas.replaceWith(c);
+      (this as { canvas: HTMLCanvasElement }).canvas = c;
+      this.g = c.getContext('2d')!;
+    }
   }
 
   get active() { return !!this.s; }
@@ -186,10 +198,19 @@ export class Curl {
   }
 
   /** Hides the layer, once the real page is showing what the picture showed. */
-  finish() { cancelAnimationFrame(this.raf); this.s = null; this.g.clearRect(0, 0, this.canvas.width, this.canvas.height); this.canvas.style.display = 'none'; }
+  finish() {
+    cancelAnimationFrame(this.raf); this.s = null;
+    if (this.roll) this.roll.clear(); else this.g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.canvas.style.display = 'none';
+  }
 
   /** Covers the book with the picture (used while the real page catches up after a spring-back). */
-  cover() { if (this.snap) { this.canvas.style.display = 'block'; this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.drawImage(this.snap, 0, 0, this.canvas.width, this.canvas.height); } }
+  cover() {
+    if (!this.snap) return;
+    this.canvas.style.display = 'block';
+    if (this.roll) { cancelAnimationFrame(this.raf); this.roll.full(this.snap, this.w, this.h); return; }
+    this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.drawImage(this.snap, 0, 0, this.canvas.width, this.canvas.height);
+  }
 
   private target(kind: 'finish' | 'back'): Pt {
     const s = this.s!;
@@ -233,6 +254,7 @@ export class Curl {
   }
 
   private drawCover() {
+    if (this.roll) { if (this.snap) this.roll.full(this.snap, this.w, this.h); return; }
     const g = this.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -240,6 +262,7 @@ export class Curl {
   }
 
   private draw() {
+    if (this.roll) { const st = this.s!; this.roll.render(st, this.snap!, this.w, this.h, this.paper, this.spread, this.shadowAlpha * 0.8); return; }
     const s = this.s!, g = this.g, d = this.dpr, W = this.w, H = this.h;
     const { C, F, L, R } = s;
     g.setTransform(d, 0, 0, d, 0, 0);
