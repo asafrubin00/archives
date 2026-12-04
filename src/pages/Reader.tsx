@@ -115,6 +115,7 @@ export function Reader() {
   const popRef = useRef({ sel: false, active: false, annoTapAt: 0 });
   popRef.current.sel = !!sel; popRef.current.active = !!active;
   const [aa, setAa] = useState(false);
+  const [goMenu, setGoMenu] = useState(false);
   const [style, setStyle, shareStyle, styleShared] = useReaderStyle();
 
   // ---- Reading position vs jumping ----
@@ -531,6 +532,22 @@ export function Reader() {
     <div className="reader" data-chrome={chrome ? 'on' : 'off'} style={{ background: theme.bg, color: theme.fg, ['--r-faint' as string]: theme.faint, ['--r-fg' as string]: theme.fg, ['--r-bg' as string]: theme.bg }}>
       <header className="reader-top">
         <button type="button" className="rbtn" onClick={back} aria-label="Back"><Icon name="chevL" size={18} /></button>
+        <div style={{ position: 'relative' }}>
+          <button type="button" className={`rbtn${goMenu ? ' on' : ''}`} onClick={() => setGoMenu(!goMenu)} aria-label="Go to" aria-expanded={goMenu}><Icon name="library" size={16} /></button>
+          {goMenu && (
+            <>
+              <div className="reader-scrim clear" style={{ position: "fixed" }} onClick={() => setGoMenu(false)} />
+              <nav className="reader-menu" aria-label="Go to">
+                <button type="button" onClick={() => nav('/')}>Reading Now</button>
+                <button type="button" onClick={() => nav('/library')}>Library</button>
+                <button type="button" onClick={() => nav(`/book/${book.id}`)}>Book details</button>
+                {(ix.authorsByBook.get(book.id) ?? [])[0] && <button type="button" onClick={() => nav(`/author/${ix.authorsByBook.get(book.id)![0].id}`)}>{ix.authorsByBook.get(book.id)![0].name}</button>}
+                <button type="button" onClick={() => { setGoMenu(false); setDrawer('notes'); }}>This book’s notes</button>
+                <button type="button" onClick={() => nav('/notes')}>All notes</button>
+              </nav>
+            </>
+          )}
+        </div>
         <button type="button" className="rbtn" onClick={() => setDrawer(drawer === 'contents' ? null : 'contents')} aria-label="Contents"><Icon name="toc" size={17} /></button>
         <div className="reader-title"><b>{book.title}</b>{loc?.chapter && <span> · {loc.chapter}</span>}</div>
         <button type="button" className="rbtn" onClick={() => setDrawer(drawer === 'search' ? null : 'search')} aria-label="Search in book"><Icon name="search" size={16} /></button>

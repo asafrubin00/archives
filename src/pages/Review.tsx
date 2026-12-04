@@ -5,11 +5,12 @@ import { Cover } from '../components/ui';
 import { parseWhen, yearLabel } from '../lib/dates';
 import { useEnricher, type ReviewItem, type YearChange } from '../lib/enrich';
 import { useOps } from '../lib/ops';
+import { confidentPick } from '../lib/review';
 import { useStore } from '../lib/store';
 import type { Book } from '../lib/types';
 import { plural } from '../lib/util';
 
-function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
+function MatchItem({ item, book, sure }: { item: ReviewItem; book: Book; sure?: boolean }) {
   const en = useEnricher();
   const { ix } = useStore();
   const cands = [item.cand, ...item.others].filter(Boolean) as NonNullable<ReviewItem['cand']>[];
@@ -27,6 +28,7 @@ function MatchItem({ item, book }: { item: ReviewItem; book: Book }) {
         <Cover book={book} w={30} h={45} />
         <div style={{ minWidth: 0 }}>
           <Link to={`/book/${book.id}`} className="title-link" style={{ display: 'block', overflowWrap: 'anywhere' }}>{book.title}</Link>
+          {sure && <span className="sure-chip" title="Same book with a spelling slip: included in “Accept sure ones”">Sure</span>}
           <span className="muted" style={{ fontSize: 12 }}>{ours || 'No author'}{book.pub_year !== null ? ` · ${yearLabel(book.pub_year, book.pub_year_approx)}` : ''}</span>
           {item.titleFix && <label className="fix"><input type="checkbox" checked={fixTitle} onChange={(e) => setFixTitle(e.target.checked)} />Title → <b>{item.titleFix}</b></label>}
           {item.series && <label className="fix"><input type="checkbox" checked={useSeries} onChange={(e) => setUseSeries(e.target.checked)} />Title → <b>{item.series.name}</b>, series → <b>{item.series.series}</b></label>}
@@ -140,11 +142,17 @@ export function Review() {
   const { data, ix } = useStore();
   const en = useEnricher();
   const [tab, setTab] = useState<'fixes' | 'matches' | 'years' | 'changes'>('fixes');
-  const [busyAll, setBusyAll] = useState(false);
+  const [busyAll, setBusyAll] = useState('');
   const items = useMemo(() => data.bk_cache.filter((r) => r.source === 'review').map((r) => r.payload as ReviewItem).filter((it) => ix.books.has(it.bookId)), [data.bk_cache, ix]);
   const fixes = items.filter((it) => it.kind === 'match' && (it.titleFix || it.authorFix || it.series));
   const matches = items.filter((it) => it.kind === 'match' && !it.titleFix && !it.authorFix && !it.series);
   const years = items.filter((it) => it.kind === 'year' || it.kind === 'wdyear');
+  // Held matches that are clearly the same book with only a spelling slip: safe to accept in one go
+  const sure = useMemo(() => items.filter((it) => it.kind === 'match').map((it) => {
+    const b = ix.books.get(it.bookId)!;
+    return { it, pick: confidentPick(it, b.title, (ix.authorsByBook.get(b.id) ?? []).map((a) => a.name)) };
+  }).filter((x): x is { it: ReviewItem; pick: NonNullable<ReturnType<typeof confidentPick>> } => !!x.pick), [items, ix]);
+  const sureIds = new Set(sure.map((x) => x.it.bookId));
   const changes = useMemo(() => data.bk_cache.filter((r) => r.source === 'wdlog').map((r) => r.payload as YearChange).filter((c) => ix.books.has(c.bookId)), [data.bk_cache, ix]);
   const shown = tab === 'fixes' ? fixes : tab === 'matches' ? matches : tab === 'years' ? years : [];
   return (
@@ -159,16 +167,17 @@ export function Review() {
           <button type="button" role="tab" aria-selected={tab === 'years'} className={`btn${tab === 'years' ? ' on' : ''}`} onClick={() => setTab('years')}>Years to check {years.length}</button>
           <button type="button" role="tab" aria-selected={tab === 'changes'} className={`btn${tab === 'changes' ? ' on' : ''}`} onClick={() => setTab('changes')}>Year changes {changes.length}</button>
         </div>
-        {tab === 'fixes' && fixes.length > 0 && (
-          <button type="button" className="btn" disabled={busyAll} onClick={async () => {
-            if (!confirm(`Accept all ${fixes.length} suggested fixes (and fill those books in)?`)) return;
-            setBusyAll(true);
-            for (const it of fixes) {
+        {(tab === 'fixes' || tab === 'matches') && sure.length > 0 && (
+          <button type="button" className="btn primary" disabled={!!busyAll} title="Only clear spelling slips in the title or author's surname, where the match is the same book. Everything else stays here for you." onClick={async () => {
+            if (!confirm(`Accept the ${sure.length} sure ones? These are the same book with a spelling slip fixed (like Farenheit → Fahrenheit, Bukowksi → Bukowski). The other ${fixes.length + matches.length - sure.length} stay here for you.`)) return;
+            let n = 0;
+            for (const { it, pick } of sure) {
+              setBusyAll(`Accepting ${++n} of ${sure.length}…`);
               const b = ix.books.get(it.bookId);
-              if (b && it.cand) await en.applyCandidate(b, it.cand, { fixTitle: it.titleFix, fixAuthor: it.authorFix, series: it.series });
+              if (b) await en.applyCandidate(b, pick.cand, { fixTitle: pick.fixTitle, fixAuthor: pick.fixAuthor });
             }
-            setBusyAll(false);
-          }}>{busyAll ? 'Accepting…' : 'Accept all fixes'}</button>
+            setBusyAll('');
+          }}>{busyAll || `Accept ${sure.length} sure ones`}</button>
         )}
         {tab === 'changes' && changes.length > 0 && <button type="button" className="btn" onClick={() => void en.keepYearChanges(changes.map((c) => c.bookId))}>Keep all</button>}
       </div>
@@ -188,7 +197,7 @@ export function Review() {
       <div className="review-list">
         {shown.map((it) => {
           const b = ix.books.get(it.bookId)!;
-          return it.kind === 'year' ? <YearItem key={it.bookId} item={it} book={b} /> : it.kind === 'wdyear' ? <WdYearItem key={it.bookId} item={it} book={b} /> : <MatchItem key={it.bookId} item={it} book={b} />;
+          return it.kind === 'year' ? <YearItem key={it.bookId} item={it} book={b} /> : it.kind === 'wdyear' ? <WdYearItem key={it.bookId} item={it} book={b} /> : <MatchItem key={it.bookId} item={it} book={b} sure={sureIds.has(it.bookId)} />;
         })}
       </div>
     </div>
