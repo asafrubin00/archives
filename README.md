@@ -4,11 +4,11 @@ My own e-book reader and book library, built because none of the existing ones d
 
 **Live:** [archives-sand.vercel.app](https://archives-sand.vercel.app) (private: sign-in required)
 
-![The oak table: books in progress](docs/screens/table.jpg)
+![Reading Now: books in progress on the shelf](docs/screens/table.jpg)
 
 ## What it does
 
-**Reading Now: an oak table.** The books I'm in the middle of lie on a table. Tap one and it lifts, straightens and comes to the middle, with **Continue reading** and **Put it back**. Candlelight in dark mode, daylight in light mode. It's plain images and CSS transforms, so it stays smooth on an iPad mini.
+**Reading Now: a shelf.** The books I'm in the middle of stand on a shelf as old leather-bound volumes: raised bands, gilt titles and a grain texture, with the binding style and colour picked per book. Hover (or tap) and one glows. Click (or tap again) and it slides out, turns to show its cover and comes to the middle, with **Continue reading** and **Put it back**. Each book is a small 3D box in CSS (spine, covers, page edges), so it stays smooth on an iPad mini.
 
 ![A book picked up](docs/screens/table-picked.jpg)
 
@@ -91,7 +91,7 @@ The full spec is in [`specs/00-overview.md`](specs/00-overview.md).
 ## Credits
 
 - [foliate-js](https://github.com/johnfactotum/foliate-js) by John Factotum (MIT)
-- Oak texture: [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) from Poly Haven (CC0)
+- Wood texture: [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) from Poly Haven (CC0); the leather grain is generated
 - Book data: [Open Library](https://openlibrary.org) and [Wikidata](https://www.wikidata.org)
 - The screenshots use *Moby-Dick* (public domain) and typeset stand-in covers.
 
