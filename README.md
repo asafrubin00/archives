@@ -4,11 +4,11 @@ My own e-book reader and book library, built because none of the existing ones d
 
 **Live:** [archives-sand.vercel.app](https://archives-sand.vercel.app) (private: sign-in required)
 
-![Reading Now: books in progress on the shelf](docs/screens/table.jpg)
+![Reading Now: books in progress on the middle shelf of an old library bookcase](docs/screens/table.jpg)
 
 ## What it does
 
-**Reading Now: a shelf.** The books I'm in the middle of stand on a shelf as old leather-bound volumes: raised bands, gilt titles and a grain texture, with the binding style and colour picked per book. Hover (or tap) and one glows. Click (or tap again) and it slides out, turns to show its cover and comes to the middle, with **Continue reading** and **Put it back**. Each book is a small 3D box in CSS (spine, covers, page edges), so it stays smooth on an iPad mini.
+**Reading Now: an old library bookcase.** The books I'm in the middle of stand on the lit middle shelf as antique leather-bound volumes; the shelves above and below are full of decorative old books, soft and out of focus. Every spine is painted on a canvas from photo textures of real leather and wood: aged, rubbed leather, raised bands, gilt tooling and a title label, seeded per book so it always looks the same. Hover (or tap) and one glows. Click (or tap again) and it slides out, turns to show its cover and comes to the middle, with **Continue reading** and **Put it back**. The library is painted once; the books you're reading are small 3D boxes in CSS so they can move, which keeps it smooth on an iPad mini.
 
 ![A book picked up](docs/screens/table-picked.jpg)
 
@@ -91,7 +91,7 @@ The full spec is in [`specs/00-overview.md`](specs/00-overview.md).
 ## Credits
 
 - [foliate-js](https://github.com/johnfactotum/foliate-js) by John Factotum (MIT)
-- Wood texture: [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) from Poly Haven (CC0); the leather grain is generated
+- Textures: [Leather White](https://polyhaven.com/a/leather_white), [Fabric Leather 02](https://polyhaven.com/a/fabric_leather_02), [Dark Wood](https://polyhaven.com/a/dark_wood) and [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) from Poly Haven (CC0)
 - Book data: [Open Library](https://openlibrary.org) and [Wikidata](https://www.wikidata.org)
 - The screenshots use *Moby-Dick* (public domain) and typeset stand-in covers.
 
