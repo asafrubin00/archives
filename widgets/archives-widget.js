@@ -125,7 +125,8 @@ function standIn(title, w, h) {
   const ctx = new DrawContext(); ctx.size = new Size(w * 3, h * 3); ctx.opaque = true; ctx.respectScreenScale = false;
   ctx.setFillColor(C.placeholder); ctx.fillRect(new Rect(0, 0, w * 3, h * 3));
   ctx.setStrokeColor(new Color('#d9bd74', 0.6)); ctx.setLineWidth(2); ctx.strokeRect(new Rect(9, 9, w * 3 - 18, h * 3 - 18));
-  ctx.setTextColor(C.gilt); ctx.setFont(new Font('Georgia-Bold', Math.max(16, w * 0.42))); ctx.setTextAlignedCenter();
+  ctx.setTextColor(C.gilt); const longest = Math.max(...title.split(/\s+/).map((x) => x.length), 1);
+  ctx.setFont(new Font('Georgia-Bold', Math.max(10, Math.min(w * 0.42, (w * 3 - 36) / (longest * 0.78))))); // never break a word ctx.setTextAlignedCenter();
   ctx.drawTextInRect(title.toUpperCase(), new Rect(18, h * 0.6, w * 3 - 36, h * 2));
   return ctx.getImage();
 }
