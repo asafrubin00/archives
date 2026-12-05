@@ -84,21 +84,23 @@ async function authorsFor(ids) {
 
 /** The books you're in the middle of: most recently read first, then anything else marked Reading. */
 async function readingNow(n) {
-  const states = await rest('bk_reading_state', `select=book_id,updated_at,page_label&order=updated_at.desc&limit=${n * 3}`);
-  const opened = states.map((s) => s.book_id);
-  const fields = 'select=id,title,cover_url,progress,status,epub_key,updated_at';
-  let books = opened.length ? await rest('bk_books', `${fields}&id=${inList(opened)}`) : [];
-  // Finished or set aside since you last opened them: leave those out
-  books = books.filter((b) => b.status === 'reading' || b.status === 'unread');
-  books.sort((a, b) => opened.indexOf(a.id) - opened.indexOf(b.id));
+  // Same rule as the Reading Now shelf: books you've opened, most recent first (position saved, or just opened),
+  // then books marked Reading that you haven't opened yet
+  const fields = 'select=id,title,cover_url,progress,status,epub_key,updated_at,last_opened_at';
+  const states = await rest('bk_reading_state', `select=book_id,updated_at&order=updated_at.desc&limit=${n * 3}`);
+  const when = Object.fromEntries(states.map((s) => [s.book_id, s.updated_at]));
+  const byState = states.length ? await rest('bk_books', `${fields}&id=${inList(states.map((s) => s.book_id))}`) : [];
+  const byOpen = await rest('bk_books', `${fields}&last_opened_at=not.is.null&order=last_opened_at.desc&limit=${n * 3}`);
+  const all = new Map([...byOpen, ...byState].map((b) => [b.id, b]));
+  const opened = (b) => when[b.id] ?? b.last_opened_at ?? '';
+  let books = [...all.values()].filter(opened).sort((a, b) => opened(b).localeCompare(opened(a)));
   if (books.length < n) {
-    const more = await rest('bk_books', `${fields}&status=eq.reading&order=updated_at.desc&limit=${n}`);
-    for (const b of more) if (!books.some((x) => x.id === b.id)) books.push(b);
+    const more = await rest('bk_books', `${fields}&status=eq.reading&order=updated_at.desc&limit=${n * 2}`);
+    for (const b of more) if (!all.has(b.id)) { all.set(b.id, b); books.push(b); }
   }
   books = books.slice(0, n);
   const authors = await authorsFor(books.map((b) => b.id));
-  const page = Object.fromEntries(states.map((s) => [s.book_id, s]));
-  return books.map((b) => ({ ...b, author: authors[b.id] ?? '', when: page[b.id]?.updated_at ?? null }));
+  return books.map((b) => ({ ...b, author: authors[b.id] ?? '', when: opened(b) || null }));
 }
 
 /** One highlight or quote, the same all day, a different one tomorrow. */
