@@ -12,12 +12,12 @@ export function seeded(id: string): Rnd {
 }
 
 // ---- Textures ----
-export interface Textures { grain: HTMLImageElement; wear: HTMLImageElement; panel: HTMLImageElement; wood: HTMLImageElement }
+export interface Textures { grain: HTMLImageElement; wear: HTMLImageElement; wood: HTMLImageElement }
 let texPromise: Promise<Textures> | null = null;
 const load = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 export function textures(): Promise<Textures> {
-  texPromise ??= Promise.all(['/oak/grain.webp', '/oak/wear.webp', '/oak/panel.webp', '/oak/shelfwood.webp'].map(load))
-    .then(([grain, wear, panel, wood]) => ({ grain, wear, panel, wood }));
+  texPromise ??= Promise.all(['/oak/grain.webp', '/oak/wear.webp', '/oak/shelfwood.webp'].map(load))
+    .then(([grain, wear, wood]) => ({ grain, wear, wood }));
   return texPromise;
 }
 

@@ -11,7 +11,7 @@ export function paintLayer(canvas: HTMLCanvasElement, scene: Scene, layer: 0 | 1
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (layer === 0) wall(ctx, scene, tex, light);
-  for (const p of scene.planks) if (p.layer === layer && scene.style === 'bookcase') caseBack(ctx, scene, p, tex);
+  for (const p of scene.planks) if (p.layer === layer) caseBack(ctx, scene, p, tex);
   for (const d of scene.deco) if (d.layer === layer) deco(ctx, d, tex);
   for (const p of scene.planks) if (p.layer === layer) plank(ctx, p, scene, tex);
   if (layer === 2 && scene.frame) frame(ctx, scene, tex);
@@ -19,11 +19,7 @@ export function paintLayer(canvas: HTMLCanvasElement, scene: Scene, layer: 0 | 1
 
 function wall(ctx: CanvasRenderingContext2D, s: Scene, tex: Textures | null, light: boolean) {
   const { W, H } = s;
-  if (s.style === 'stacks') {
-    paintWood(ctx, tex?.panel ?? null, 0, 0, W, H, Math.max(0.6, s.scale * 1.1), light ? 'rgba(30,14,4,.45)' : 'rgba(10,5,2,.72)');
-  } else {
-    paintWood(ctx, tex?.wood ?? null, 0, 0, W, H, Math.max(0.5, s.scale), light ? 'rgba(25,12,4,.55)' : 'rgba(8,4,2,.8)');
-  }
+  paintWood(ctx, tex?.wood ?? null, 0, 0, W, H, Math.max(0.5, s.scale), light ? 'rgba(25,12,4,.55)' : 'rgba(8,4,2,.8)');
 }
 
 /** The back of each bookcase compartment, in shadow under the shelf above */
