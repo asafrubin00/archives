@@ -10,6 +10,8 @@ import { compare, collapse } from '../vendor/foliate/epubcfi.js';
 import { Overlayer } from '../vendor/foliate/overlayer.js';
 import { Curl, forgetStyles, snapshot, type Dir } from '../lib/curl';
 import { byPosition, colourHex, COLOURS, QUOTE_HEX, type Colour } from '../lib/notes';
+import { mainEnd, mainPct, noteHtml } from '../lib/bookparts';
+import { extractFootnote, isFootnoteReference } from '../vendor/foliate/footnotes.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type FView = HTMLElement & Record<string, any>;
@@ -122,7 +124,13 @@ export function Reader() {
   // `reading` is where you really are. Jumps (contents, bookmarks, search, links, the slider) don't move it until you
   // read more than 2 pages from where you landed and say so.
   const saved = book ? ix.readingState.get(book.id) : undefined;
-  const reading = useRef<{ cfi: string; page: number; pageLabel: string } | null>(saved?.cfi ? { cfi: saved.cfi, page: 0, pageLabel: saved.page_label ?? '' } : null);
+  const reading = useRef<{ cfi: string; page: number; pageLabel: string; fraction: number } | null>(saved?.cfi ? { cfi: saved.cfi, page: 0, pageLabel: saved.page_label ?? '', fraction: (saved.percent ?? 0) / 100 } : null);
+  // Where the main text ends (0–1): notes and index after it don't count towards progress
+  const mainEndRef = useRef(1);
+  // A footnote shown in place, and the slider's own value while you drag it
+  const [note, setNote] = useState<{ html: string; href: string } | null>(null);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const scrubJob = useRef<{ running: boolean; next: number | null }>({ running: false, next: null });
   const jump = useRef<{ turns: number; lastCfi: string; asked: boolean } | null>(null);
   const settleUntil = useRef(0);
   const [jumped, setJumped] = useState(false);
@@ -144,7 +152,7 @@ export function Reader() {
     const row: ReadingState = { id: b.id, book_id: b.id, cfi: r.cfi, percent: Math.round(l.fraction * 1000) / 10, chapter_label: l.chapter || null, page_label: r.pageLabel || null, device: device(), updated_at: t };
     const changes: Change[] = [{ table: 'bk_reading_state', before, after: row }];
     // Progress only moves an Unread or Reading book: re-opening a Finished, DNF or On Hold book leaves its status alone
-    const pct = Math.min(100, Math.round(l.fraction * 100));
+    const pct = mainPct(jump.current ? r.fraction : l.fraction, mainEndRef.current);
     if ((b.status === 'unread' || b.status === 'reading') && pct !== b.progress && pct > 0) {
       const next = applyBookPatch(b, { progress: pct, last_opened_at: t, date_started: b.date_started ?? today(), updated_at: t });
       changes.push({ table: 'bk_books', before: b, after: next });
@@ -172,6 +180,48 @@ export function Reader() {
     setDrawer(null);
   }, []);
 
+  /** A link inside the book: a footnote opens in place; anything else is a jump with "Back to p. N". */
+  const openLink = useCallback(async ({ a, href }: { a: Element; href: string }) => {
+    const v = viewRef.current;
+    if (!v) return;
+    try {
+      const { yes, maybe } = isFootnoteReference(a);
+      if (yes || maybe()) {
+        const r = v.book.resolveHref(href);
+        if (r && r.index >= 0) {
+          const doc: Document = await v.book.sections[r.index].createDocument();
+          let el: Element | null = r.anchor(doc);
+          if (!el || el.nodeType !== 1 || el.matches('a, span, sup, sub, em, i, b, strong, small')) el = extractFootnote(doc, r.anchor);
+          const html = el ? noteHtml(el) : '';
+          if (html) { setNote({ html, href }); return; }
+        }
+      }
+    } catch { /* not a note we can show in place: go to it instead */ }
+    void jumpTo(href);
+  }, [jumpTo]);
+
+  /**
+   * The slider. Dragging fires dozens of values a second; jumps run one at a time and only the latest value counts,
+   * and the slider keeps your finger's value until the book catches up (it used to snap back and undo the jump).
+   */
+  const scrubTo = useCallback((f: number) => {
+    const j = scrubJob.current;
+    setScrub(f);
+    if (j.next === f) return;
+    j.next = f;
+    if (j.running) return;
+    j.running = true;
+    void (async () => {
+      let last: number | null = null;
+      try {
+        while (j.next != null && j.next !== last) { last = j.next; await jumpTo(last, true); }
+      } finally {
+        j.running = false; j.next = null;
+        window.setTimeout(() => { if (!scrubJob.current.running) setScrub(null); }, 500);
+      }
+    })();
+  }, [jumpTo]);
+
   const backToReading = useCallback(async () => {
     const v = viewRef.current;
     jump.current = null; setJumped(false); setAskContinue(false);
@@ -181,7 +231,7 @@ export function Reader() {
 
   const continueHere = useCallback(() => {
     const l = lastLoc.current;
-    if (l) reading.current = { cfi: l.cfi, page: l.page, pageLabel: l.pageLabel };
+    if (l) reading.current = { cfi: l.cfi, page: l.page, pageLabel: l.pageLabel, fraction: l.fraction };
     jump.current = null; setJumped(false); setAskContinue(false);
     save();
   }, [save]);
@@ -205,7 +255,7 @@ export function Reader() {
       return;
     }
     if (Date.now() < settleUntil.current && reading.current) return;
-    reading.current = { cfi: l.cfi, page: l.page, pageLabel: l.pageLabel };
+    reading.current = { cfi: l.cfi, page: l.page, pageLabel: l.pageLabel, fraction: l.fraction };
     scheduleSave();
   }, [scheduleSave]);
 
@@ -247,9 +297,10 @@ export function Reader() {
           setSel(null);
           setActive({ a, ...box });
         });
-        view.addEventListener('link', (e: Event) => { e.preventDefault(); void jumpTo((e as CustomEvent).detail.href); });
+        view.addEventListener('link', (e: Event) => { e.preventDefault(); void openLink((e as CustomEvent).detail); });
         view.addEventListener('external-link', (e: Event) => { e.preventDefault(); window.open((e as CustomEvent).detail.a.href, '_blank', 'noopener'); });
         setToc(view.book.toc ?? []);
+        try { mainEndRef.current = mainEnd(view.book); } catch { mainEndRef.current = 1; }
         applyStyle(view, styleRef.current);
         settleUntil.current = Date.now() + 700;
         await view.init({ lastLocation: stateRef.current?.cfi ?? null, showTextStart: true });
@@ -456,7 +507,7 @@ export function Reader() {
     if (!v || (e.target as HTMLElement)?.closest?.('input, textarea')) return;
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); void turnRef.current('prev'); }
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); void turnRef.current('next'); }
-    else if (e.key === 'Escape') { if (drawer || aa) { setDrawer(null); setAa(false); } else setChrome((c) => !c); }
+    else if (e.key === 'Escape') { if (note) setNote(null); else if (drawer || aa) { setDrawer(null); setAa(false); } else setChrome((c) => !c); }
   };
   useEffect(() => {
     const k = (e: KeyboardEvent) => keyRef.current(e);
@@ -525,7 +576,9 @@ export function Reader() {
 
   if (!book) return <div className="reader-msg">That book isn’t in your library.</div>;
   const theme = THEMES[style.theme];
-  const pct = loc ? Math.round(loc.fraction * 100) : 0;
+  const pct = loc ? mainPct(loc.fraction, mainEndRef.current) : 0;
+  // Pages of the main text only, so "p. 5,024 of 10,049" doesn't read as halfway when the rest is notes
+  const mainTotal = loc?.total ? Math.max(1, Math.round(loc.total * mainEndRef.current)) : 0;
   const back = () => (window.history.length > 1 ? nav(-1) : nav(`/book/${book.id}`));
 
   return (
@@ -571,15 +624,29 @@ export function Reader() {
 
       <footer className="reader-foot">
         {loc && style.flow === 'paginated' && (
-          <input type="range" min={0} max={1} step={0.001} value={loc.fraction} aria-label="Move through the book"
-            onChange={(e) => { const v = viewRef.current; if (v) void jumpTo(Number(e.target.value), true); }} />
+          <input type="range" min={0} max={1} step={0.001} value={scrub ?? loc.fraction} aria-label="Move through the book"
+            onChange={(e) => scrubTo(Number(e.target.value))} />
         )}
         <div className="reader-foot-row">
           <span className="clip">{loc?.chapter}</span>
           <span className="spacer" />
-          {loc && <span>p. {loc.pageLabel}{loc.total ? ` of ${loc.total}` : ''} · {pct}%</span>}
+          {loc && <span>p. {loc.pageLabel}{mainTotal && loc.page <= mainTotal ? ` of ${mainTotal}` : ''} · {loc.page > (mainTotal || Infinity) ? 'notes' : `${pct}%`}</span>}
         </div>
       </footer>
+
+      {note && (
+        <>
+          <div className="reader-scrim fn-scrim" onClick={() => setNote(null)} />
+          <div className="reader-fn" role="dialog" aria-label="Note">
+            <div className="reader-fn-body" dangerouslySetInnerHTML={{ __html: note.html }} />
+            <div className="reader-fn-foot">
+              <button type="button" className="btn" onClick={() => { const h = note.href; setNote(null); void jumpTo(h); }}>Go to note</button>
+              <span className="spacer" />
+              <button type="button" className="btn primary" onClick={() => setNote(null)}>Close</button>
+            </div>
+          </div>
+        </>
+      )}
 
       {(jumped || askContinue) && reading.current && (
         <div className="reader-pill">

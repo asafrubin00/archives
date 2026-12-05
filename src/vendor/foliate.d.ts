@@ -11,3 +11,7 @@ declare module '*/vendor/foliate/overlayer.js' {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   export const Overlayer: { highlight: any; underline: any; squiggly: any; outline: any };
 }
+declare module '*/vendor/foliate/footnotes.js' {
+  export function isFootnoteReference(a: Element): { yes: boolean; maybe(): boolean };
+  export function extractFootnote(doc: Document, anchor: (doc: Document) => Element): Element;
+}

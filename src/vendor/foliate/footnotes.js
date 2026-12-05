@@ -12,7 +12,7 @@ const isSuper = el => {
 
 const refTypes = ['biblioref', 'glossref', 'noteref']
 const refRoles = ['doc-biblioref', 'doc-glossref', 'doc-noteref']
-const isFootnoteReference = a => {
+export const isFootnoteReference = a => {
     const types = getTypes(a)
     const roles = getRoles(a)
     return {
@@ -34,7 +34,7 @@ const getReferencedType = el => {
 }
 
 const isInline = 'a, span, sup, sub, em, strong, i, b, small, big'
-const extractFootnote = (doc, anchor) => {
+export const extractFootnote = (doc, anchor) => {
     let el = anchor(doc)
     const target = el
     while (el.matches(isInline)) {
