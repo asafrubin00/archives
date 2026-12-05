@@ -56,9 +56,11 @@ function fillUpright(out: Deco[], rnd: () => number, x0: number, x1: number, y: 
     if (rnd() < 0.1 && n > 1) {
       const len = baseH * (0.55 + rnd() * 0.2);
       let yy = y;
-      const k = 2 + Math.floor(rnd() * 4);
       const left = dir === 1 ? x : x - len;
-      for (let i = 0; i < k; i++) { const t = (14 + rnd() * 16) * scale; out.push({ kind: 'flat', x: left + (rnd() - 0.5) * 8 * scale, y: yy, w: len * (0.9 + rnd() * 0.1), h: t, seed: `f${rnd()}`, layer, dim, face: rnd() < 0.88 ? 'spine' : 'pages' }); yy -= t; }
+      // Piled up most of the way to the shelf above, so there's no empty gap over it
+      const topOut = y - baseH * (0.62 + rnd() * 0.26);
+      let i = 0;
+      while (yy > topOut && i++ < 30) { const t = (15 + rnd() * 17) * scale; out.push({ kind: 'flat', x: left + (rnd() - 0.5) * 8 * scale, y: yy, w: len * (0.9 + rnd() * 0.1), h: t, seed: `f${rnd()}`, layer, dim, face: rnd() < 0.88 ? 'spine' : 'pages' }); yy -= t; }
       x += dir * (len + 4 * scale);
       continue;
     }
