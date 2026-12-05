@@ -205,20 +205,20 @@ async function readingWidget(w, family) {
 
   // Large: a list with progress
   header(w, 'Reading now');
-  for (const b of books) {
+  for (const [i, b] of books.entries()) {
+    if (i) w.addSpacer(6);
     const s = w.addStack(); s.centerAlignContent(); s.url = openUrl(b);
-    addCover(s, await cover(b.cover_url), b.title, 34, 51);
+    addCover(s, await cover(b.cover_url), b.title, 30, 45);
     s.addSpacer(10);
     const col = s.addStack(); col.layoutVertically();
     const t = col.addText(b.title); t.font = new Font('Georgia-Bold', 14); t.textColor = C.ink; t.lineLimit = 1;
     const a = col.addText([b.author, ago(b.when)].filter(Boolean).join(' · ')); a.font = Font.systemFont(11); a.textColor = C.muted; a.lineLimit = 1;
-    col.addSpacer(4);
+    col.addSpacer(3);
     const br = col.addStack(); br.centerAlignContent();
     br.addImage(bar(b.progress, 170)).imageSize = new Size(170, 4);
     br.addSpacer(8);
     const pc = br.addText(`${b.progress}%`); pc.font = Font.mediumSystemFont(11); pc.textColor = C.gilt;
     s.addSpacer();
-    w.addSpacer(8);
   }
 }
 
