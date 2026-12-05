@@ -101,7 +101,7 @@ export function OakTable() {
           if (ph === 'up') {
             const s = target.h / v.h;
             // Turned to face you, the cover sits to the right of the spine's axis: shift left by half its width
-            tf = `translate3d(${target.x - v.w / 2 - (v.d * s) / 2}px, ${target.y - v.h / 2}px, 200px) rotateY(-90deg) rotateX(3deg) scale(${s})`;
+            tf = `translate3d(${target.x - v.w / 2 - (v.d * s) / 2}px, ${target.y - v.h / 2}px, 200px) rotateY(-90deg) rotateX(3deg) scale3d(${s}, ${s}, ${s})`; // scale3d: plain scale() leaves depth alone, and once turned the cover IS the depth
           } else if (ph === 'out') {
             tf = `translate3d(${baseX}px, ${baseY - 8 * scale}px, ${v.d * 0.6}px) rotateY(0deg)`;
           } else {
